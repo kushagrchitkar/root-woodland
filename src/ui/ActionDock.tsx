@@ -176,7 +176,12 @@ export function ActionChip({
           <span className="lock-pill">
             <Glyph name="lock" size={11} />
             <span className="sr-only">Locked: </span>
-            <span className="lock-text">{entry.lockReason?.shortText.replace(/\+/g, ' + ')}</span>
+            <span className="lock-text">
+              {/* Keep the exact callout text and allow a narrow tile to wrap between suits. */}
+              {entry.lockReason?.shortText.split(/(\+)/).map((part, i) =>
+                part === '+' ? <span className="cost-plus" key={i}>+<wbr /></span> : part,
+              )}
+            </span>
           </span>
         )}
       </span>

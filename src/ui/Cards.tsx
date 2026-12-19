@@ -67,12 +67,12 @@ export function RootCard({ id, size = 'full', playable, selected, dim, note, onC
     .join(' ')
   const body = (
     <>
-      <span className="rcard-head" style={{ background: SUIT_DARK[c.suit] }}>
+      <span className="rcard-head" style={{ backgroundColor: SUIT_DARK[c.suit] }}>
         <SuitIcon suit={c.suit} size={size === 'mini' ? 14 : 18} badge />
         <span className="rcard-name">{c.name}</span>
         {size !== 'full' && c.subtitle && <span className="sr-only">: {c.subtitle}.</span>}
       </span>
-      <span className="rcard-art">{cardArt(c, size === 'mini' ? 26 : 38)}</span>
+      <span className="rcard-art">{cardArt(c, size === 'mini' ? 28 : 42)}</span>
       {size === 'full' && <span className="rcard-sub">{c.subtitle}</span>}
       <span className="rcard-foot">
         <CostPips cost={c.cost} size={size === 'mini' ? 12 : 15} />

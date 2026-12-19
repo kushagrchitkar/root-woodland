@@ -4,6 +4,7 @@
  * touch-friendly pan & pinch zoom.
  */
 import {
+  memo,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -23,6 +24,7 @@ import {
   type GameState,
   type PawnLocation,
 } from '../engine'
+import { GrovePattern, TreeDefs } from './WoodlandArt'
 import { CREAM, Glyph, INK, pieceGlyph, suitGlyph, warriorGlyph } from './icons'
 import { FACTION_COLOR, FACTION_SHORT, SUIT_COLOR, SUIT_NAME } from './theme'
 
@@ -133,14 +135,14 @@ interface Tree {
 }
 
 const TREE_COLORS = [
-  '#3f6b35',
-  '#4e7a3a',
-  '#5d8a3f',
-  '#3f6b35',
-  '#c9772e',
-  '#b5532d',
-  '#d9a441',
-  '#4e7a3a',
+  '#71983e',
+  '#669746',
+  '#d1a12f',
+  '#538346',
+  '#df832f',
+  '#c4542b',
+  '#eab43d',
+  '#8aab4b',
 ]
 
 const TREES: Tree[] = (() => {
@@ -168,16 +170,16 @@ const TREES: Tree[] = (() => {
     const ys = poly.map((p) => p[1])
     const inner = inset(poly, 0.12)
     let n = 0
-    for (let tries = 0; tries < 400 && n < 9; tries++) {
+    for (let tries = 0; tries < 400 && n < 12; tries++) {
       const pt: Pt = [
         Math.min(...xs) + rnd() * (Math.max(...xs) - Math.min(...xs)),
         Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys)),
       ]
-      if (!pointInPoly(pt, inner) || !ok(pt, 24) || placed(pt)) continue
+      if (!pointInPoly(pt, inner) || !ok(pt, 29) || placed(pt)) continue
       out.push({
         x: pt[0],
         y: pt[1],
-        s: 15 + rnd() * 9,
+        s: 21 + rnd() * 13,
         kind: Math.floor(rnd() * 3),
         color: TREE_COLORS[Math.floor(rnd() * TREE_COLORS.length)]!,
       })
@@ -185,14 +187,14 @@ const TREES: Tree[] = (() => {
     }
   }
   // Border woods outside the clearing network.
-  for (let tries = 0, n = 0; tries < 900 && n < 34; tries++) {
+  for (let tries = 0, n = 0; tries < 900 && n < 45; tries++) {
     const pt: Pt = [BASE.x + 10 + rnd() * (BASE.w - 20), BASE.y + 14 + rnd() * (BASE.h - 28)]
-    if (Object.values(FOREST_POLYS).some((poly) => pointInPoly(pt, poly)) || !ok(pt, 22) || placed(pt))
+    if (Object.values(FOREST_POLYS).some((poly) => pointInPoly(pt, poly)) || !ok(pt, 27) || placed(pt))
       continue
     out.push({
       x: pt[0],
       y: pt[1],
-      s: 13 + rnd() * 8,
+      s: 21 + rnd() * 10,
       kind: Math.floor(rnd() * 3),
       color: TREE_COLORS[Math.floor(rnd() * TREE_COLORS.length)]!,
     })
@@ -211,174 +213,185 @@ function smoothPath(pts: readonly Pt[]): string {
   const last = pts[pts.length - 1]!
   return d + ` L${last[0]} ${last[1]}`
 }
-const RIVER_D = smoothPath(RIVER_POLYLINE as readonly Pt[])
+// Carry the stream on into the surrounding forest instead of ending it
+// at the edge of the fitted board. Each trail still follows its road.
+const RIVER_D = smoothPath([
+  [-800, 1000],
+  [-110, 720],
+  ...(RIVER_POLYLINE as readonly Pt[]),
+  [1110, -44],
+  [1700, -465],
+])
+const TRAILS_D = ROADS.map(([a, b]) => {
+  const from = clearingDef(a)
+  const to = clearingDef(b)
+  return `M${from.x} ${from.y}L${to.x} ${to.y}`
+}).join(' ')
 
-function TreeShape({ t }: { t: Tree }) {
-  const { x, y, s, kind, color } = t
-  if (kind === 0)
-    return (
-      <g transform={`translate(${x} ${y})`}>
-        <rect x={-s * 0.1} y={s * 0.2} width={s * 0.2} height={s * 0.55} fill="#5b3a20" />
-        <path
-          d={`M0 ${-s} L${s * 0.62} ${s * 0.3} H${-s * 0.62} Z`}
-          fill="#355e2e"
-          stroke="#1f3a1b"
-          strokeWidth="1.2"
-        />
-        <path d={`M0 ${-s * 0.62} L${s * 0.48} ${s * 0.02} H${-s * 0.48} Z`} fill="#4a7a3c" />
-      </g>
-    )
+// The edge meanders through the tree line on all four sides. There is no
+// hard boundary between the playing area and the rest of the illustration.
+const MEADOW_D = `M-6 74 Q15 2 82-23 T213 3 Q258 31 290 11 T361-5
+  Q418 21 459-11 T613-4 Q658 16 708-1 T809 7 Q841-8 895-13 T989 56
+  Q1013 105 981 162 T991 246 Q964 285 981 326 T983 433 Q970 481 997 524
+  Q1012 585 960 655 Q928 698 850 683 T691 702 Q654 719 588 694
+  T455 710 Q384 736 305 696 Q265 670 199 686 T74 699 Q5 671 5 609
+  T20 509 Q-8 475 6 397 T-2 293 Q20 247 12 199 T-6 74Z`
+
+const Scenery = memo(function Scenery() {
   return (
-    <g transform={`translate(${x} ${y})`}>
-      <rect x={-s * 0.1} y={s * 0.1} width={s * 0.2} height={s * 0.6} fill="#5b3a20" />
-      <circle cx={0} cy={-s * 0.2} r={s * 0.55} fill={color} stroke="#24361c" strokeWidth="1.1" />
-      <circle
-        cx={-s * 0.32}
-        cy={s * 0.02}
-        r={s * 0.36}
-        fill={color}
-        stroke="#24361c"
-        strokeWidth="1.1"
-      />
-      <circle
-        cx={s * 0.32}
-        cy={s * 0.02}
-        r={s * 0.36}
-        fill={color}
-        stroke="#24361c"
-        strokeWidth="1.1"
-      />
-      <circle cx={-s * 0.12} cy={-s * 0.36} r={s * 0.16} fill="#fff" opacity="0.18" />
+    <g className="scenery" aria-hidden="true">
+      <TreeDefs />
+      <defs>
+        <GrovePattern />
+        <radialGradient id="floor" gradientUnits="userSpaceOnUse" cx="414" cy="238" r="602">
+          <stop stopColor="#b5c766" />
+          <stop offset=".52" stopColor="#8aad52" />
+          <stop offset=".84" stopColor="#5f9147" />
+          <stop offset="1" stopColor="#3c7347" />
+        </radialGradient>
+        <radialGradient id="woodLight" gradientUnits="userSpaceOnUse" cx="374" cy="155" r="680">
+          <stop stopColor="#ffd35e" stopOpacity=".24" />
+          <stop offset=".66" stopColor="#47642c" stopOpacity="0" />
+          <stop offset="1" stopColor="#143c37" stopOpacity=".36" />
+        </radialGradient>
+        <radialGradient id="copse">
+          <stop stopColor="#31582c" stopOpacity=".65" />
+          <stop offset="1" stopColor="#406b29" stopOpacity="0" />
+        </radialGradient>
+        <pattern id="moss" width="137" height="101" patternUnits="userSpaceOnUse">
+          <path
+            d="M12 54l-2-6m4 6 2-8m2 8 2-4M78 29l-2-4m5 4 2-7M104 81l-3-4m6 4 1-6"
+            stroke="#355c28"
+            strokeWidth="2"
+            strokeLinecap="round"
+            opacity=".42"
+          />
+          <path
+            d="M54 56q7-10 13-3-7 6-13 3ZM36 16q-8 0-10-5 9-3 10 5ZM118 29q-2-7 6-9 0 8-6 9Z"
+            fill="#efd06d"
+            opacity=".72"
+          />
+          <path
+            d="M47 84h4m-9-4h1m79-17h2m-7-5h2M8 13h1M71 3h2"
+            stroke="#fff6bb"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            opacity=".52"
+          />
+          <path
+            d="M27 71h4m47-36h2m11 22h2M2 84h3m34-54h3m48 40h4"
+            stroke="#315b27"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            opacity=".4"
+          />
+        </pattern>
+        <pattern id="pebbles" width="48" height="34" patternUnits="userSpaceOnUse">
+          <rect width="48" height="34" fill="#f4d291" />
+          <path
+            d="M6 5h4m11 4h2M41 4l2 1M3 24l3 1m24-7h6M18 30h4"
+            stroke="#b6783e"
+            strokeWidth="2.7"
+            strokeLinecap="round"
+            opacity=".56"
+          />
+          <path
+            d="M15 17h5m7 8h3m5-16h3m4 18h2"
+            stroke="#fff4bd"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </pattern>
+        <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="215" y1="680" x2="814" y2="0">
+          <stop stopColor="#39a6bc" />
+          <stop offset=".4" stopColor="#63caca" />
+          <stop offset=".7" stopColor="#42acbc" />
+          <stop offset="1" stopColor="#84d2c8" />
+        </linearGradient>
+        <radialGradient id="parch" cx="38%" cy="27%" r="80%">
+          <stop stopColor="#fffbeb" />
+          <stop offset=".8" stopColor="#f9e8be" />
+          <stop offset="1" stopColor="#e9c690" />
+        </radialGradient>
+        <radialGradient id="clearingShade">
+          <stop offset=".75" stopColor="#172913" stopOpacity=".6" />
+          <stop offset="1" stopColor="#182810" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="rim" x1="0" y1="0" x2=".2" y2="1">
+          <stop stopColor="#fff4b5" stopOpacity=".88" />
+          <stop offset=".35" stopColor="#ffc45d" stopOpacity="0" />
+          <stop offset=".7" stopColor="#7a3219" stopOpacity=".04" />
+          <stop offset="1" stopColor="#631d0e" stopOpacity=".5" />
+        </linearGradient>
+        <marker
+          id="arrowHead"
+          viewBox="0 0 10 10"
+          refX="7"
+          refY="5"
+          markerWidth="5"
+          markerHeight="5"
+          orient="auto-start-reverse"
+        >
+          <path d="M0 0 L10 5 L0 10 Z" fill="#fff4c2" stroke={INK} strokeWidth="1" />
+        </marker>
+      </defs>
+      <rect x="-4500" y="-2000" width="10000" height="5000" fill="url(#grove)" />
+      <path d={MEADOW_D} fill="url(#floor)" stroke="#36693c" strokeWidth="30" strokeOpacity=".4" />
+      <path d={MEADOW_D} fill="url(#moss)" />
+      {TREES.map(({ x, y, s }, i) => (
+        <ellipse key={i} cx={x} cy={y + 4} rx={s * 1.7} ry={s * 1.35} fill="url(#copse)" />
+      ))}
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d={RIVER_D} stroke="#2c5e42" strokeWidth="40" opacity=".6" />
+        <path d={RIVER_D} stroke="#d7c175" strokeWidth="35" />
+        <path d={RIVER_D} stroke="#286b76" strokeWidth="31" />
+        <path d={RIVER_D} stroke="url(#water)" strokeWidth="25" />
+        <path
+          d={RIVER_D}
+          transform="translate(-5 -6)"
+          stroke="#effff6"
+          strokeWidth="2.6"
+          strokeDasharray="3 9 24 58 12 16"
+          opacity=".8"
+        />
+        <path
+          d={RIVER_D}
+          stroke="#d4ffef"
+          strokeWidth="3"
+          strokeDasharray="36 51 4 14 13 86"
+          className="river-light"
+        />
+        <path
+          d={RIVER_D}
+          transform="translate(5 6)"
+          stroke="#2385a4"
+          strokeWidth="3.3"
+          strokeDasharray="27 23 8 11"
+          opacity=".7"
+        />
+        <path
+          d={TRAILS_D}
+          stroke="#355529"
+          strokeOpacity=".42"
+          strokeWidth="27"
+          transform="translate(1 3)"
+        />
+        <path d={TRAILS_D} stroke="#704728" strokeWidth="21" />
+        <path d={TRAILS_D} stroke="#c28b4a" strokeWidth="17" />
+        <path d={TRAILS_D} stroke="url(#pebbles)" strokeWidth="14" transform="translate(0 -1)" />
+      </g>
+      {TREES.map(({ x, y, s, kind, color }, i) => (
+        <use
+          key={i}
+          href={['#fir', '#oak', '#aspen'][kind]}
+          color={kind === 0 ? '#398052' : color}
+          transform={`translate(${x} ${y}) scale(${s / 21})`}
+        />
+      ))}
+      <rect x="-4500" y="-2000" width="10000" height="5000" fill="url(#woodLight)" />
     </g>
   )
-}
-
-const Scenery = (() => {
-  // Static layer, memoised by identity: rendered once per mount.
-  return function SceneryLayer() {
-    return (
-      <g className="scenery" aria-hidden="true">
-        <defs>
-          <radialGradient id="floor" cx="50%" cy="45%" r="70%">
-            <stop offset="0%" stopColor="#8fae6a" />
-            <stop offset="70%" stopColor="#6f9152" />
-            <stop offset="100%" stopColor="#557a40" />
-          </radialGradient>
-          <pattern id="moss" width="22" height="22" patternUnits="userSpaceOnUse">
-            <circle cx="4" cy="5" r="1.4" fill="#5e8246" opacity="0.5" />
-            <circle cx="15" cy="14" r="1.1" fill="#a3bf7a" opacity="0.45" />
-          </pattern>
-          <linearGradient id="forestFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4f7a3d" />
-            <stop offset="100%" stopColor="#3f6732" />
-          </linearGradient>
-          <radialGradient id="parch" cx="45%" cy="40%" r="70%">
-            <stop offset="0%" stopColor="#fbf1d6" />
-            <stop offset="100%" stopColor="#ecd9ab" />
-          </radialGradient>
-          <marker
-            id="arrowHead"
-            viewBox="0 0 10 10"
-            refX="7"
-            refY="5"
-            markerWidth="5"
-            markerHeight="5"
-            orient="auto-start-reverse"
-          >
-            <path d="M0 0 L10 5 L0 10 Z" fill="#fff4c2" stroke={INK} strokeWidth="1" />
-          </marker>
-        </defs>
-        <rect
-          x={BASE.x - 400}
-          y={BASE.y - 400}
-          width={BASE.w + 800}
-          height={BASE.h + 800}
-          fill="#557a40"
-        />
-        <rect x={BASE.x} y={BASE.y} width={BASE.w} height={BASE.h} rx="28" fill="url(#floor)" />
-        <rect x={BASE.x} y={BASE.y} width={BASE.w} height={BASE.h} rx="28" fill="url(#moss)" />
-        {Object.entries(FOREST_POLYS).map(([id, poly]) => (
-          <polygon
-            key={id}
-            points={inset(poly, 0.16)
-              .map((p) => p.join(','))
-              .join(' ')}
-            fill="url(#forestFill)"
-            opacity="0.55"
-            stroke="#35562b"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-        ))}
-        <path
-          d={RIVER_D}
-          fill="none"
-          stroke="#2f6f96"
-          strokeWidth="26"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.9"
-        />
-        <path
-          d={RIVER_D}
-          fill="none"
-          stroke="#5aa6d1"
-          strokeWidth="18"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d={RIVER_D}
-          fill="none"
-          stroke="#bfe3f2"
-          strokeWidth="2.4"
-          strokeDasharray="18 26"
-          strokeLinecap="round"
-          opacity="0.8"
-        />
-        {ROADS.map(([a, b]) => {
-          const A = clearingDef(a)
-          const B = clearingDef(b)
-          return (
-            <g key={`${a}-${b}`}>
-              <line
-                x1={A.x}
-                y1={A.y}
-                x2={B.x}
-                y2={B.y}
-                stroke="#8a6a3e"
-                strokeWidth="20"
-                strokeLinecap="round"
-              />
-              <line
-                x1={A.x}
-                y1={A.y}
-                x2={B.x}
-                y2={B.y}
-                stroke="#d4b07a"
-                strokeWidth="14"
-                strokeLinecap="round"
-              />
-              <line
-                x1={A.x}
-                y1={A.y}
-                x2={B.x}
-                y2={B.y}
-                stroke="#b99260"
-                strokeWidth="2"
-                strokeDasharray="3 13"
-                strokeLinecap="round"
-              />
-            </g>
-          )
-        })}
-        {TREES.map((t, i) => (
-          <TreeShape key={i} t={t} />
-        ))}
-      </g>
-    )
-  }
-})()
+})
 
 // ---------------------------------------------------------------- helpers
 
@@ -398,6 +411,10 @@ const TONE: Record<string, [string, string]> = {
   green: ['#2f7d3e', '#fff'],
   wood: ['#8a5a2b', '#fff'],
 }
+
+// The centre clearings have another crown or the forest pawn immediately
+// below. Tuck compact price tags against the open side of their rims.
+const PIP_SIDE: Record<number, number> = { 5: 1, 10: -1, 11: 1, 12: -1 }
 
 function pillWidth(text: string, tone: string, size: number): number {
   return Math.max(size * 1.8, text.length * size * 0.56 + size) + (tone === 'wood' ? size * 1.3 : 0)
@@ -433,7 +450,7 @@ function PillSvg({
         strokeWidth={Math.max(1.2, size / 11)}
       />
       {log && (
-        <g transform={`translate(${-w / 2 + size * 0.25} ${-size * 0.62}) scale(${size / 26})`}>
+        <g transform={`translate(${-w / 2 + size * 0.14} ${-size * 0.74}) scale(${size / 21.5})`}>
           {pieceGlyph('wood', '#a8743f')}
         </g>
       )}
@@ -522,12 +539,15 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }:
     >
       {/* Visuals are summarised by the hit circle's accessible name below. */}
       <g aria-hidden="true">
-        {target && <circle className="glow" r={R + 16} />}
+        <ellipse cx="2" cy="7" rx={R + 15} ry={R + 13} fill="url(#clearingShade)" />
+        {target && <circle className="glow" r={R + 14} />}
         {pulse && <circle className="pulse-ring" r={R + 12} />}
         {selected && <circle r={R + 10} fill="none" stroke="#fff4c2" strokeWidth="6" />}
-        <circle r={R + 4} fill={INK} opacity="0.35" transform="translate(3 5)" />
-        <circle r={R + 3.5} fill="none" stroke={INK} strokeWidth="2" />
-        <circle r={R} fill="url(#parch)" stroke={SUIT_COLOR[def.suit]} strokeWidth="7" />
+        <circle r={R + 4} cy="4" fill="#633d24" stroke={INK} strokeWidth="2.4" />
+        <circle r={R + 4} fill={SUIT_COLOR[def.suit]} stroke={INK} strokeWidth="2.4" />
+        <circle r={R + 1} fill="none" stroke="url(#rim)" strokeWidth="4" />
+        <circle r={R - 4} fill="url(#parch)" stroke="#754622" strokeWidth="1.5" />
+        <circle r={R - 6} fill="none" stroke="#fff5d4" strokeWidth="2" />
         {woodSource && (
           <circle
             r={R + 8}
@@ -542,14 +562,14 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }:
         {rule.ruler && (
           <g transform="translate(0 -66)">
             <path
-              d="M-15 4 L-8 -4 L0 -12 L8 -4 L15 4 L13 12 H-13 Z"
+              d="M-16-5 -8 0 0-11 8 0 16-5 13 12H-13Z"
               fill={FACTION_COLOR[rule.ruler]}
               stroke={INK}
               strokeWidth="2"
               strokeLinejoin="round"
             />
             <path
-              d="M-15 4 L-8 -4 L0 -12 L8 -4 L15 4"
+              d="M-13-1 -8 3 0-7 8 3 13-1M-12 9H12"
               fill="none"
               stroke="#f6c945"
               strokeWidth="2.4"
@@ -566,20 +586,20 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }:
           </g>
         )}
         {/* Suit badge + number */}
-        <g transform="translate(-50 -40)">
-          <circle r="16" fill={SUIT_COLOR[def.suit]} stroke={INK} strokeWidth="2" />
-          <g transform="translate(-11 -11) scale(0.92)">
-            {suitGlyph(def.suit, CREAM, SUIT_COLOR[def.suit])}
-          </g>
+        <g transform={slots.length > 2 ? 'translate(-45 -52)' : 'translate(-50 -40)'}>
+          <circle r="17" cy="2" fill={INK} />
+          <circle r="17" fill={SUIT_COLOR[def.suit]} stroke={INK} strokeWidth="2" />
+          <g transform="translate(-12 -12)">{suitGlyph(def.suit, CREAM, SUIT_COLOR[def.suit])}</g>
         </g>
-        <g transform="translate(50 -40)">
-          <circle r="16" fill={INK} stroke={CREAM} strokeWidth="2" />
-          <text y="6.6" textAnchor="middle" fontSize="19" fontWeight="900" fill={CREAM}>
+        <g transform={slots.length > 2 ? 'translate(45 -52)' : 'translate(50 -40)'}>
+          <circle r="18" cy="1" fill={INK} stroke={INK} strokeWidth="2" />
+          <circle r="17" fill={INK} stroke={CREAM} strokeWidth="2.3" />
+          <text y="7.5" textAnchor="middle" fontSize="21" fontWeight="900" fill={CREAM}>
             {id}
           </text>
         </g>
         {/* Building slots */}
-        <g transform={`translate(${-slotsW / 2} -38)`}>
+        <g transform={`translate(${-slotsW / 2} ${slots.length > 2 ? -31 : -38})`}>
           {slots.map((sl, i) => {
             const x = i * (slotSize + gap)
             if (sl.kind === 'open')
@@ -591,9 +611,9 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }:
                   width={slotSize}
                   height={slotSize}
                   rx="5"
-                  fill="#fff8e6"
-                  stroke="#8a7350"
-                  strokeWidth="1.8"
+                  fill="#f5e5c1"
+                  stroke="#896941"
+                  strokeWidth="2"
                   strokeDasharray="4 3"
                 />
               )
@@ -622,7 +642,8 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }:
                   stroke={INK}
                   strokeWidth="1.6"
                 />
-                <g transform="translate(2.2 2.2) scale(0.74)">{pieceGlyph(sl.b.type, col)}</g>
+                <path d="M2 6Q2 2 6 2H22" stroke="#fff9d7" strokeWidth="2" opacity=".46" fill="none" />
+                <g transform="translate(1 1) scale(0.81)">{pieceGlyph(sl.b.type, col)}</g>
                 {sl.b.suit && (
                   <circle
                     cx={slotSize - 3}
@@ -641,10 +662,11 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }:
         <g transform={`translate(${-(warriorGroups.length * 34 - 4) / 2} -4)`}>
           {warriorGroups.map((f, i) => (
             <g key={f} transform={`translate(${i * 34} 0)`}>
-              <g transform="scale(0.92)">{warriorGlyph(f, FACTION_COLOR[f])}</g>
-              <g transform="translate(26 27)">
-                <circle r="10.5" fill={CREAM} stroke={INK} strokeWidth="1.6" />
-                <text y="5.4" textAnchor="middle" fontSize="15.5" fontWeight="900" fill={INK}>
+              <ellipse cx="14" cy="31" rx="11" ry="3.4" fill="#82512f" opacity=".4" />
+              <g transform="translate(-2 0) scale(1.03)">{warriorGlyph(f, FACTION_COLOR[f])}</g>
+              <g transform="translate(28 26)">
+                <circle r={c.warriors[f] >= 10 ? 14 : 12} fill="#fffaf0" stroke={INK} strokeWidth="2" />
+                <text y="6.2" textAnchor="middle" fontSize="17.5" fontWeight="900" fill={INK}>
                   {c.warriors[f]}
                 </text>
               </g>
@@ -747,9 +769,10 @@ export function WoodlandMap({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  // Keep the zoom buttons off the clearings: use the letterbox when there is one,
-  // otherwise shrink the fitted map just enough to free a strip for them.
+  // Keep zoom controls outside the clearings. If the dock is tall, a side
+  // column can fit larger pieces than the same strip below the board.
   const fitH = wrap.w / ASPECT
+  let svgW = wrap.w
   let svgH = wrap.h
   let ctlCol = false
   if ((wrap.h - fitH) / 2 < ZPAD) {
@@ -757,9 +780,14 @@ export function WoodlandMap({
     else {
       const h1 = 2 * wrap.h - fitH - 2 * ZPAD
       svgH = h1 >= fitH ? Math.min(wrap.h, h1) : Math.max(60, wrap.h - ZPAD)
+      if (svgH < Math.min(wrap.h, (wrap.w - ZPAD) / ASPECT)) {
+        svgW = wrap.w - ZPAD
+        svgH = wrap.h
+        ctlCol = true
+      }
     }
   }
-  const box = { w: wrap.w, h: svgH }
+  const box = { w: svgW, h: svgH }
   /** SVG units per CSS pixel at the current zoom (keeps labels a constant on-screen size). */
   const upp = Math.max(view.w / box.w, view.h / box.h)
   /** Slide a centred pill sideways so edge clearings don't clip their popups. */
@@ -873,9 +901,22 @@ export function WoodlandMap({
 
   return (
     <div className="map-wrap" ref={wrapRef}>
+      {/* Extend the illustration under the controls without changing the
+          interactive SVG, its fit, or the coordinates for gestures and pips. */}
+      <svg
+        className="woodland-art"
+        aria-hidden="true"
+        focusable="false"
+        viewBox={`${view.x + (view.w - box.w * upp) / 2} ${view.y + (view.h - box.h * upp) / 2} ${wrap.w * upp} ${wrap.h * upp}`}
+      >
+        <Scenery />
+      </svg>
       <svg
         ref={svgRef}
-        style={svgH < wrap.h ? { height: svgH } : undefined}
+        style={{
+          width: svgW < wrap.w ? svgW : undefined,
+          height: svgH < wrap.h ? svgH : undefined,
+        }}
         className={`woodland-map${zoomed ? ' is-zoomed' : ''}`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         preserveAspectRatio="xMidYMid meet"
@@ -895,7 +936,6 @@ export function WoodlandMap({
           }
         }}
       >
-        <Scenery />
         {/* Forest targets & tap areas */}
         {FORESTS.map((f) => {
           const isTarget = forestTargets.has(f.id)
@@ -987,8 +1027,11 @@ export function WoodlandMap({
             const size = 11 * upp
             const widths = t.pips.map((q) => pillWidth(q.text, q.tone, size) + 4)
             const total = widths.reduce((a, b) => a + b, 0)
+            const side = total < 2 * RK ? PIP_SIDE[def.id] : undefined
+            const tagX = side ? def.x + side * (RK * 0.62 + total / 2) : def.x
+            const tagY = def.y + (side ? RK * 0.6 : RK + 2 * upp)
             return (
-              <g key={t.id} transform={`translate(${def.x} ${def.y + R * K + 2 * upp})`}>
+              <g key={t.id} transform={`translate(${tagX} ${tagY})`}>
                 {t.pips.map((pp, i) => {
                   const x = -total / 2 + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i]! / 2
                   return <PillSvg key={i} x={x} y={0} text={pp.text} tone={pp.tone} size={size} />

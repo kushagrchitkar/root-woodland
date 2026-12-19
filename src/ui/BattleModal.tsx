@@ -2,7 +2,7 @@
  * Tactile battle modal: attacker vs defender, Ambush windows, animated 2d4
  * dice with High/Low arrows (flipped for Guerrilla War), modifiers and hits.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
   battlePreview,
   battleStrength,
@@ -54,12 +54,30 @@ export function buildRecap(state: GameState, serial: number): BattleRecap | null
 }
 
 function D4({ value, rolling, tone }: { value: number; rolling: boolean; tone: 'high' | 'low' }) {
+  const face = useId()
+  const gold = tone === 'high'
   return (
     <span className={`d4 ${tone}${rolling ? ' is-rolling' : ''}`} role="img" aria-label={rolling ? 'Rolling' : `Die shows ${value}`}>
-      <svg viewBox="0 0 60 56" width="58" height="54" aria-hidden="true">
-        <path d="M30 3 L57 52 H3 Z" fill="#fbf3df" stroke="#2b2118" strokeWidth="3" strokeLinejoin="round" />
-        <path d="M30 3 L30 52 M30 3 L14 52 M30 3 L46 52" stroke="#2b2118" strokeWidth="1" opacity="0.15" />
-        <text x="30" y="44" textAnchor="middle" fontSize="24" fontWeight="900" fill="#2b2118">
+      <svg viewBox="0 0 86 82" width="78" height="74" aria-hidden="true">
+        <defs>
+          <linearGradient id={face} x1=".35" y1="0" x2=".62" y2="1">
+            <stop stopColor={gold ? '#fff6c6' : '#fffef2'} />
+            <stop offset=".64" stopColor={gold ? '#ffda78' : '#f9e8bd'} />
+            <stop offset="1" stopColor={gold ? '#eeb444' : '#e5be84'} />
+          </linearGradient>
+        </defs>
+        <g stroke="#412510" strokeLinejoin="round" strokeLinecap="round">
+          {/* The end grain is visible along the right and bottom edges. */}
+          <path d="M5 60 36 6Q39 1 46 6L52 11 82 64Q85 72 78 76L14 77Q5 76 4 69Z" fill={gold ? '#aa581e' : '#92501e'} strokeWidth="3.3" />
+          <path d="M78 70 46 10 49 11 81 64Q82 68 78 70" fill="#f3af54" stroke="none" />
+          <path d="M10 72H45M54 72H70M58 31 68 49M71 55 78 67" stroke="#6b2f11" strokeWidth="1.4" fill="none" />
+          <path d="M35 7Q40 0 45 7L76 61Q81 69 72 70H10Q1 69 5 61Z" fill={`url(#${face})`} strokeWidth="3" />
+          <path d="M8 62 37 9Q40 6 43 10L48 19" stroke="#fffbdc" strokeWidth="3" fill="none" />
+          <path d="M13 65H68Q74 65 72 61L49 20" stroke="#b16a28" strokeWidth="2.5" fill="none" opacity=".65" />
+          <path d="M37 15Q42 14 46 17M31 27Q36 24 50 25M26 35Q32 30 52 32M23 44Q31 39 39 41T59 40M17 53Q26 48 40 51T65 49M14 59Q24 55 35 57T59 57L67 55M22 63Q32 60 51 62" fill="none" stroke="#99531b" strokeWidth="1.5" opacity=".26" />
+          <path d="M19 53Q28 48 43 52T65 51M29 35Q37 32 53 34" fill="none" stroke="#fff" strokeWidth="1.2" opacity=".47" />
+        </g>
+        <text x="40" y="57" textAnchor="middle" fontSize="32" fontWeight="950" fill="#47240d" stroke="#fff4cc" strokeWidth="2.5" paintOrder="stroke">
           {rolling ? '?' : value}
         </text>
       </svg>

@@ -1,6 +1,7 @@
 /** Celebratory end screen: winner, how they won, and everyone's final tally. */
 import { card, type Faction, type GameState } from '../engine'
 import { Glyph, Meeple, SuitIcon } from './icons'
+import { Laurels } from './WoodlandArt'
 import { FACTION_COLOR, FACTION_NAME, SUIT_NAME } from './theme'
 
 export function VictoryScreen({
@@ -32,15 +33,20 @@ export function VictoryScreen({
         ))}
       </div>
       <section className="victory-card" style={{ ['--fc' as string]: FACTION_COLOR[lead] }}>
-        <Glyph name="trophy" size={56} />
+        <div className="victory-cup">
+          <Laurels />
+          <Glyph name="trophy" size={68} />
+        </div>
         <div className="victory-meeples">
           {w.factions.map((f) => (
             <Meeple key={f} faction={f} size={72} />
           ))}
         </div>
-        <h2>
-          {w.factions.map((f) => names[f]).join(' & ')} {w.factions.length > 1 ? 'win' : 'wins'}!
-        </h2>
+        <div className="victory-ribbon">
+          <h2>
+            {w.factions.map((f) => names[f]).join(' & ')} {w.factions.length > 1 ? 'win' : 'wins'}!
+          </h2>
+        </div>
         <p className="victory-how">
           {w.reason === 'dominance' && dom !== null && dom !== undefined ? <SuitIcon suit={card(dom).suit} size={22} badge /> : <Glyph name="vp" size={22} />}
           {w.factions.map((f) => FACTION_NAME[f]).join(' + ')} · {how}

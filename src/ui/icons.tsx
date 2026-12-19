@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import type { BuildingType, Faction, ItemType, Suit, TokenType } from '../engine'
 import { FACTION_COLOR, SUIT_COLOR } from './theme'
 
-export const INK = '#2b2118'
+export const INK = '#2c2015'
 export const CREAM = '#fbf3df'
 const GOLD = '#e2a730'
 
@@ -132,13 +132,25 @@ const BODY =
 
 export function warriorGlyph(faction: Faction, fill: string): ReactNode {
   const stroke = { stroke: INK, strokeWidth: 1.3, strokeLinejoin: 'round' as const }
+  const paintedBody = (
+    <g>
+      <path d={BODY} fill={fill} {...stroke} />
+      <path
+        d="M4.3 17.9H10.8L11.9 19H5Q4.3 19 4.3 17.9M8 29H13.8L16 24.2L18.8 29H23L20 18H27.6Q28.1 19 26 19H21L24 29Q24.4 30.3 23 30.3H18.5L16 25.2L13.5 30.3H8.8Q7.7 30.3 8 29"
+        fill="#461f0c" opacity=".36"
+      />
+      <path d="M5.4 16.9 10 15.6M11.4 20.7 9.5 26.5M23.3 15.9 26.3 16.8" fill="none" stroke="#fff3b0" opacity=".6" strokeWidth=".9" strokeLinecap="round" />
+      <path d="M11.8 14.8Q16 18.6 21.4 14.7Q17.1 20.2 11.8 14.8" fill="#47210e" opacity=".3" />
+    </g>
+  )
   switch (faction) {
     case 'marquise':
       return (
         <g>
-          <path d={BODY} fill={fill} {...stroke} />
+          {paintedBody}
           <path d="M9.6 9.6 L9.4 1.8 L14.2 5.2 Z M22.4 9.6 L22.6 1.8 L17.8 5.2 Z" fill={fill} {...stroke} />
           <circle cx="16" cy="9" r="6.2" fill={fill} {...stroke} />
+          <path d="M11.5 6.6Q13 3 17.4 4Q14.1 4 11.5 6.6" fill="#ffbd67" />
           <path d="M11 3.6 L11.4 6.6 M21 3.6 L20.6 6.6" stroke={CREAM} strokeWidth="1" />
           <ellipse cx="13.6" cy="8.6" rx="1.1" ry="1.5" fill={CREAM} />
           <ellipse cx="18.4" cy="8.6" rx="1.1" ry="1.5" fill={CREAM} />
@@ -148,9 +160,10 @@ export function warriorGlyph(faction: Faction, fill: string): ReactNode {
     case 'eyrie':
       return (
         <g>
-          <path d={BODY} fill={fill} {...stroke} />
+          {paintedBody}
           <path d="M12.6 4.6 L9.6 0.8 L15 2.8 Z M15.6 3.4 L16.2 -0.4 L18.4 3.4 Z" fill={fill} {...stroke} />
           <circle cx="16" cy="9" r="6.2" fill={fill} {...stroke} />
+          <path d="M11.2 8Q12 3.4 16.6 4Q13 4.7 11.2 8" fill="#92cbeb" />
           <path d="M20.6 7.6 L27 9.8 L20.6 12 Z" fill={GOLD} {...stroke} />
           <circle cx="17.6" cy="8" r="1.6" fill={CREAM} />
           <circle cx="18" cy="8" r="0.8" fill={INK} />
@@ -160,10 +173,11 @@ export function warriorGlyph(faction: Faction, fill: string): ReactNode {
     case 'alliance':
       return (
         <g>
-          <path d={BODY} fill={fill} {...stroke} />
+          {paintedBody}
           <circle cx="10.4" cy="4.4" r="3.2" fill={fill} {...stroke} />
           <circle cx="21.6" cy="4.4" r="3.2" fill={fill} {...stroke} />
           <circle cx="16" cy="9.4" r="6.2" fill={fill} {...stroke} />
+          <path d="M11.6 6.9Q12.2 3.6 17 4.4Q14.1 4.8 11.6 6.9" fill="#b0dc87" />
           <path d="M9.8 7.4 C13.6 6.2 18.4 6.2 22.2 7.4 L22 9.4 C18.4 8.4 13.6 8.4 10 9.4 Z" fill="#c94934" />
           <path d="M22 8 L25.6 6.6 L24.8 10 Z" fill="#c94934" />
           <circle cx="13.6" cy="11" r="1.1" fill={CREAM} />
@@ -178,10 +192,13 @@ export function warriorGlyph(faction: Faction, fill: string): ReactNode {
             fill={fill}
             {...stroke}
           />
+          <path d="M8 28Q9.4 18 13.6 16Q10.4 20 8 28" fill="#f3e6ce" opacity=".5" />
+          <path d="M24 29Q23 22 20 18Q24.7 21 25.4 30H7V29Z" fill="#281f1e" opacity=".42" />
           <path d="M16 13 L13.4 31 M16 13 L18.6 31" stroke={GOLD} strokeWidth="1" opacity="0.8" />
           <circle cx="16" cy="15.4" r="1.6" fill={GOLD} stroke={INK} strokeWidth="0.8" />
           <path d="M10.4 6.6 L9.6 1.6 L13.8 3.8 Z M21.6 6.6 L22.4 1.6 L18.2 3.8 Z" fill="#8b8e98" {...stroke} />
           <circle cx="16" cy="8.4" r="6.2" fill="#8b8e98" {...stroke} />
+          <path d="M11.4 6.5Q12.9 2.4 17 3.7Q13.5 4.1 11.4 6.5" fill="#eae0b9" />
           <path d="M9.8 7.4 C12 6.4 14 7.6 16 8.4 C18 7.6 20 6.4 22.2 7.4 L21.6 10.4 C19.6 11 17.6 10.2 16 9.8 C14.4 10.2 12.4 11 10.4 10.4 Z" fill={INK} />
           <circle cx="13.2" cy="8.6" r="1" fill={CREAM} />
           <circle cx="18.8" cy="8.6" r="1" fill={CREAM} />
@@ -954,10 +971,21 @@ export function Glyph({ name, size = 20, className, title }: Size & { name: Glyp
       break
     case 'trophy':
       body = (
-        <g>
-          <path d="M7 3 H17 V9 C17 12 15 14.4 12 14.4 C9 14.4 7 12 7 9 Z" fill={GOLD} stroke={INK} strokeWidth="1.3" />
-          <path d="M7 5 H3.6 C3.6 8 5 10 7.4 10.4 M17 5 H20.4 C20.4 8 19 10 16.6 10.4" stroke={INK} strokeWidth="1.3" fill="none" />
-          <path d="M10.6 14.4 H13.4 V18 H10.6 Z M7.6 18 H16.4 V21 H7.6 Z" fill="#a8743f" stroke={INK} strokeWidth="1.2" />
+        <g strokeLinejoin="round" strokeLinecap="round">
+          <path d="M7 5H2Q2 12 9 12M17 5H22Q22 12 15 12" fill="none" stroke="#633710" strokeWidth="2.2" />
+          <path d="M7 5H2Q2 11.5 9 12M17 5H22Q22 11.5 15 12" fill="none" stroke="#ffc245" strokeWidth=".88" />
+          <path d="M10.6 13H13.4V16.5L16 18H8L10.6 16.5Z" fill="#e69319" stroke="#62300f" strokeWidth="1" />
+          <path d="M11.2 14V16.5L9.7 17.5" fill="none" stroke="#ffed74" strokeWidth=".8" />
+          <path d="M6 3H18V7C18 11.4 15.4 14.5 12 14.5S6 11.4 6 7Z" fill="#ffcb36" stroke="#693512" strokeWidth="1.1" />
+          <path d="M7 4H15.8L9 12.4Q6.8 10.4 7 4" fill="#ffdf53" />
+          <path d="M16.6 5V7Q16.6 13.2 11.2 13.7Q17.7 14.2 17.4 5Z" fill="#c66513" />
+          <path d="M7.6 5.2Q7.3 8 8.5 9.8" stroke="#fffcba" strokeWidth="1.3" fill="none" />
+          <path d="M12 5.7 13 7.8 15.4 8 13.6 9.6 14 11.9 12 10.8 10 11.9 10.4 9.6 8.6 8 11 7.8Z" stroke="#a75613" strokeWidth=".54" fill="#fff4ad" />
+          <rect x="5" y="2" width="14" height="2.3" rx="1.1" fill="#f8ac1d" stroke="#753812" strokeWidth=".96" />
+          <path d="M6.4 2.9H14" stroke="#fff8af" strokeWidth=".8" />
+          <path d="M7.5 18H16.5L17.4 21.8H6.6Z" fill="#965625" stroke="#552b0f" strokeWidth="1" />
+          <path d="M6.2 22H17.8" stroke="#492915" strokeWidth="1.45" />
+          <rect x="9.4" y="18.9" width="5.2" height="1.9" rx=".4" fill="#ffdf68" />
         </g>
       )
       break

@@ -385,7 +385,7 @@ export function FactionBoard({
   const p = state.players[faction]
   return (
     <div className="panel-pad">
-      <div className="seg board-tabs" role="tablist" aria-label="Faction board">
+      <div className="seg board-tabs" style={{ ['--fc' as string]: FACTION_COLOR[faction] }} role="tablist" aria-label="Faction board">
         {state.order.map((f) => (
           <button
             key={f}

@@ -1,6 +1,7 @@
 /** Home: welcome, 2-minute tutorial, resume, and the family game setup. */
 import { ALL_FACTIONS, reachCheck, type Faction } from '../engine'
 import { Glyph, Meeple } from './icons'
+import { TitleGrove } from './WoodlandArt'
 import { activeFactions, type FamilySettings, type SavedGame, type SeatMode } from './session'
 import { FACTION_COLOR, FACTION_NAME, FACTION_SHORT } from './theme'
 
@@ -36,6 +37,7 @@ export function SetupScreen({
   return (
     <main className="home">
       <header className="home-hero">
+        <TitleGrove />
         <div className="hero-meeples" aria-hidden="true">
           {ALL_FACTIONS.map((f) => (
             <Meeple key={f} faction={f} size={46} />
