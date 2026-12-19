@@ -1,0 +1,39 @@
+{
+  "name": "root-woodland",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc -p tsconfig.engine.json && tsc -p tsconfig.json",
+    "build": "npm run typecheck && vite build && node scripts/portable.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:soak": "vitest run src/engine/__tests__/soak.test.ts",
+    "format": "prettier --write src tests scripts vite.config.ts tsconfig*.json package.json index.html README.md",
+    "test:e2e": "npm run build && node --test tests/browser.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/aleo": "5.3.0",
+    "@fontsource-variable/dm-sans": "5.3.0",
+    "lucide-react": "^0.577.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.2",
+    "@types/node": "^24.13.3",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.3.1",
+    "axe-core": "^4.14.1",
+    "jsdom": "29.1.1",
+    "playwright-core": "^1.66.1",
+    "prettier": "3.9.9",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "4.1.12"
+  }
+}
