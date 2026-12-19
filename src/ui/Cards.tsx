@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import { card, type CardDef } from '../engine'
 import { Glyph, ItemIcon, SuitIcon } from './icons'
-import { SUIT_COLOR } from './theme'
+import { SUIT_DARK } from './theme'
 
 function cardArt(c: CardDef, size: number): ReactNode {
   if (c.kind === 'item' && c.item) return <ItemIcon item={c.item} size={size} />
@@ -50,7 +50,7 @@ export interface RootCardProps {
 export function RootCard({ id, size = 'full', playable, selected, dim, note, onClick, hidden }: RootCardProps) {
   if (hidden)
     return (
-      <div className={`rcard rcard-${size} rcard-back`} aria-label="Hidden card">
+      <div className={`rcard rcard-${size} rcard-back`} role="img" aria-label="Hidden card">
         <Glyph name="forest" size={size === 'mini' ? 26 : 40} />
       </div>
     )
@@ -67,9 +67,10 @@ export function RootCard({ id, size = 'full', playable, selected, dim, note, onC
     .join(' ')
   const body = (
     <>
-      <span className="rcard-head" style={{ background: SUIT_COLOR[c.suit] }}>
+      <span className="rcard-head" style={{ background: SUIT_DARK[c.suit] }}>
         <SuitIcon suit={c.suit} size={size === 'mini' ? 14 : 18} badge />
         <span className="rcard-name">{c.name}</span>
+        {size !== 'full' && c.subtitle && <span className="sr-only">: {c.subtitle}.</span>}
       </span>
       <span className="rcard-art">{cardArt(c, size === 'mini' ? 26 : 38)}</span>
       {size === 'full' && <span className="rcard-sub">{c.subtitle}</span>}
@@ -83,12 +84,13 @@ export function RootCard({ id, size = 'full', playable, selected, dim, note, onC
   const label = `${c.name} (${c.suit})${c.subtitle ? ': ' + c.subtitle : ''}`
   if (onClick)
     return (
-      <button type="button" className={cls} onClick={onClick} aria-label={label} aria-pressed={selected}>
+      // Named by its visible text (suit, name, cost, VP) plus the hidden subtitle on mini cards.
+      <button type="button" className={cls} onClick={onClick} aria-pressed={selected} data-suit={c.suit}>
         {body}
       </button>
     )
   return (
-    <div className={cls} aria-label={label} role="group">
+    <div className={cls} aria-label={label} role="group" data-suit={c.suit}>
       {body}
     </div>
   )

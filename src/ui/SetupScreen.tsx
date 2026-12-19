@@ -109,7 +109,15 @@ export function SetupScreen({
                       aria-checked={seat.mode === m}
                       aria-label={`${FACTION_NAME[f]}: ${m === 'human' ? 'Human' : m === 'bot' ? 'AI Bot' : 'Off'}`}
                       className={seat.mode === m ? 'is-on' : ''}
-                      onClick={() => setSeat(f, { mode: m })}
+                      onClick={() =>
+                        setSeat(f, {
+                          mode: m,
+                          // A seat switched from Bot to Human should never be called "… Bot".
+                          ...(m === 'human' && (!seat.name.trim() || /\bbot$/i.test(seat.name.trim()))
+                            ? { name: `Player ${ALL_FACTIONS.indexOf(f) + 1}` }
+                            : {}),
+                        })
+                      }
                     >
                       {m === 'human' ? <Glyph name="heart" size={16} /> : m === 'bot' ? <Glyph name="bot" size={16} /> : <Glyph name="pass" size={16} />}
                       <span>{m === 'human' ? 'Human' : m === 'bot' ? 'Bot' : 'Off'}</span>

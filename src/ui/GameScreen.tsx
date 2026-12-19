@@ -497,6 +497,8 @@ export function GameScreen(props: GameScreenProps) {
           ? { kind: 'clearing', id: Number(picks.from) }
           : null
     if (origin && origin.kind === 'clearing' && flow.actionType === 'move') selected.push(origin.id)
+    // Show where an already-picked (or only possible) clearing is, e.g. the Eyrie's first Roost.
+    if (picks.clearingId && Number(picks.clearingId) > 0) selected.push(Number(picks.clearingId))
     if (mapStep) {
       const vp = flowEntry?.preview ? flowEntry.preview.vpRange : null
       for (const o of mapStep.options) {
@@ -673,7 +675,7 @@ export function GameScreen(props: GameScreenProps) {
       />
     )
 
-  const reacting = decider && decider !== state.turn.faction && !state.winner
+  const reacting = decider && decider !== state.turn.faction && !state.winner && state.phase !== 'setup'
   const deciderLabel = state.battle
     ? 'Battle!'
     : state.prompts.length && decider
@@ -838,10 +840,15 @@ export function GameScreen(props: GameScreenProps) {
           </section>
           <nav className="tabbar" aria-label="Drawers">
             {tabs.map((t) => (
-              <button key={t.id} type="button" onClick={() => setPanel(t.id)} aria-label={`Open ${t.label}`}>
+              <button key={t.id} type="button" onClick={() => setPanel(t.id)} aria-haspopup="dialog">
                 <Glyph name={t.icon} size={22} />
                 <span>{t.label}</span>
-                {t.badge !== undefined && <span className="count-pill">{t.badge}</span>}
+                {t.badge !== undefined && (
+                  <span className="count-pill">
+                    {t.badge}
+                    <span className="sr-only"> cards</span>
+                  </span>
+                )}
               </button>
             ))}
           </nav>

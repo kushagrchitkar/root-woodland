@@ -27,8 +27,8 @@ export const DEFAULT_SETTINGS: FamilySettings = {
   seats: {
     marquise: { mode: 'human', name: 'Player 1' },
     eyrie: { mode: 'human', name: 'Player 2' },
-    alliance: { mode: 'bot', name: 'Alliance Bot' },
-    vagabond: { mode: 'bot', name: 'Vagabond Bot' },
+    alliance: { mode: 'bot', name: 'Player 3' },
+    vagabond: { mode: 'bot', name: 'Player 4' },
   },
   openHand: true,
   quickSetup: true,

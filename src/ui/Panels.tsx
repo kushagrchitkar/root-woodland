@@ -385,7 +385,7 @@ export function FactionBoard({
   const p = state.players[faction]
   return (
     <div className="panel-pad">
-      <div className="seg" role="tablist" aria-label="Faction board">
+      <div className="seg board-tabs" role="tablist" aria-label="Faction board">
         {state.order.map((f) => (
           <button
             key={f}
@@ -394,10 +394,10 @@ export function FactionBoard({
             aria-selected={f === faction}
             className={f === faction ? 'is-on' : ''}
             onClick={() => onPick(f)}
-            aria-label={`${FACTION_NAME[f]} board`}
           >
             <Meeple faction={f} size={20} />
             <span className="hide-xs">{FACTION_SHORT[f]}</span>
+            <span className="sr-only">{FACTION_NAME[f]} board</span>
           </button>
         ))}
       </div>

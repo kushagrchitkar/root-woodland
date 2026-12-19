@@ -482,7 +482,7 @@ function marquiseEntries(s: GameState, legal: Action[]): ActionOverviewEntry[] {
       'battle',
       ['action'],
       legal.filter((a) => a.type === 'battle'),
-      () => (t.actionsLeft < 1 ? noActions() : lock('noEnemies', 'No enemies beside warriors')),
+      () => (t.actionsLeft < 1 ? noActions() : lock('noEnemies', 'No enemy in your clearings')),
     ),
   )
   out.push(
@@ -776,7 +776,7 @@ function allianceEntries(s: GameState, legal: Action[]): ActionOverviewEntry[] {
         'battle',
         ['officer'],
         legal.filter((a) => a.type === 'battle'),
-        () => (t.opsLeft < 1 ? noOps() : lock('noEnemies', 'No enemies beside warriors')),
+        () => (t.opsLeft < 1 ? noOps() : lock('noEnemies', 'No enemy in your clearings')),
       ),
     )
     out.push(

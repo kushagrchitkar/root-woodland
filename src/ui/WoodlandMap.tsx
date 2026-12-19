@@ -3,7 +3,14 @@
  * with every piece, live action previews, floating event popups, and
  * touch-friendly pan & pinch zoom.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as RPointerEvent,
+} from 'react'
 import {
   CLEARINGS,
   FORESTS,
@@ -61,13 +68,19 @@ const K = 1.17
 const RK = R * K
 const BASE = { x: 12, y: -18, w: 978, h: 726 }
 const MIN_W = BASE.w / 3.2
+const ASPECT = BASE.w / BASE.h
+/** Room kept free for the zoom buttons (44px + margins). */
+const ZPAD = 56
 
 // ---------------------------------------------------------------- static scenery
 
 type Pt = [number, number]
 
 function centroid(pts: Pt[]): Pt {
-  return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length]
+  return [
+    pts.reduce((s, p) => s + p[0], 0) / pts.length,
+    pts.reduce((s, p) => s + p[1], 0) / pts.length,
+  ]
 }
 
 function inset(pts: Pt[], k: number): Pt[] {
@@ -119,7 +132,16 @@ interface Tree {
   color: string
 }
 
-const TREE_COLORS = ['#3f6b35', '#4e7a3a', '#5d8a3f', '#3f6b35', '#c9772e', '#b5532d', '#d9a441', '#4e7a3a']
+const TREE_COLORS = [
+  '#3f6b35',
+  '#4e7a3a',
+  '#5d8a3f',
+  '#3f6b35',
+  '#c9772e',
+  '#b5532d',
+  '#d9a441',
+  '#4e7a3a',
+]
 
 const TREES: Tree[] = (() => {
   let seed = 1234567
@@ -135,7 +157,8 @@ const TREES: Tree[] = (() => {
   const ok = (pt: Pt, gap: number) => {
     if (CLEARINGS.some((c) => Math.hypot(c.x - pt[0], c.y - pt[1]) < RK + 18)) return false
     if (roadSegs.some(([a, b]) => segDist(pt, a!, b!) < gap)) return false
-    for (let i = 0; i < river.length - 1; i++) if (segDist(pt, river[i]!, river[i + 1]!) < gap + 4) return false
+    for (let i = 0; i < river.length - 1; i++)
+      if (segDist(pt, river[i]!, river[i + 1]!) < gap + 4) return false
     return true
   }
   const out: Tree[] = []
@@ -151,15 +174,28 @@ const TREES: Tree[] = (() => {
         Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys)),
       ]
       if (!pointInPoly(pt, inner) || !ok(pt, 24) || placed(pt)) continue
-      out.push({ x: pt[0], y: pt[1], s: 15 + rnd() * 9, kind: Math.floor(rnd() * 3), color: TREE_COLORS[Math.floor(rnd() * TREE_COLORS.length)]! })
+      out.push({
+        x: pt[0],
+        y: pt[1],
+        s: 15 + rnd() * 9,
+        kind: Math.floor(rnd() * 3),
+        color: TREE_COLORS[Math.floor(rnd() * TREE_COLORS.length)]!,
+      })
       n++
     }
   }
   // Border woods outside the clearing network.
   for (let tries = 0, n = 0; tries < 900 && n < 34; tries++) {
     const pt: Pt = [BASE.x + 10 + rnd() * (BASE.w - 20), BASE.y + 14 + rnd() * (BASE.h - 28)]
-    if (Object.values(FOREST_POLYS).some((poly) => pointInPoly(pt, poly)) || !ok(pt, 22) || placed(pt)) continue
-    out.push({ x: pt[0], y: pt[1], s: 13 + rnd() * 8, kind: Math.floor(rnd() * 3), color: TREE_COLORS[Math.floor(rnd() * TREE_COLORS.length)]! })
+    if (Object.values(FOREST_POLYS).some((poly) => pointInPoly(pt, poly)) || !ok(pt, 22) || placed(pt))
+      continue
+    out.push({
+      x: pt[0],
+      y: pt[1],
+      s: 13 + rnd() * 8,
+      kind: Math.floor(rnd() * 3),
+      color: TREE_COLORS[Math.floor(rnd() * TREE_COLORS.length)]!,
+    })
     n++
   }
   return out.sort((a, b) => a.y - b.y)
@@ -183,7 +219,12 @@ function TreeShape({ t }: { t: Tree }) {
     return (
       <g transform={`translate(${x} ${y})`}>
         <rect x={-s * 0.1} y={s * 0.2} width={s * 0.2} height={s * 0.55} fill="#5b3a20" />
-        <path d={`M0 ${-s} L${s * 0.62} ${s * 0.3} H${-s * 0.62} Z`} fill="#355e2e" stroke="#1f3a1b" strokeWidth="1.2" />
+        <path
+          d={`M0 ${-s} L${s * 0.62} ${s * 0.3} H${-s * 0.62} Z`}
+          fill="#355e2e"
+          stroke="#1f3a1b"
+          strokeWidth="1.2"
+        />
         <path d={`M0 ${-s * 0.62} L${s * 0.48} ${s * 0.02} H${-s * 0.48} Z`} fill="#4a7a3c" />
       </g>
     )
@@ -191,8 +232,22 @@ function TreeShape({ t }: { t: Tree }) {
     <g transform={`translate(${x} ${y})`}>
       <rect x={-s * 0.1} y={s * 0.1} width={s * 0.2} height={s * 0.6} fill="#5b3a20" />
       <circle cx={0} cy={-s * 0.2} r={s * 0.55} fill={color} stroke="#24361c" strokeWidth="1.1" />
-      <circle cx={-s * 0.32} cy={s * 0.02} r={s * 0.36} fill={color} stroke="#24361c" strokeWidth="1.1" />
-      <circle cx={s * 0.32} cy={s * 0.02} r={s * 0.36} fill={color} stroke="#24361c" strokeWidth="1.1" />
+      <circle
+        cx={-s * 0.32}
+        cy={s * 0.02}
+        r={s * 0.36}
+        fill={color}
+        stroke="#24361c"
+        strokeWidth="1.1"
+      />
+      <circle
+        cx={s * 0.32}
+        cy={s * 0.02}
+        r={s * 0.36}
+        fill={color}
+        stroke="#24361c"
+        strokeWidth="1.1"
+      />
       <circle cx={-s * 0.12} cy={-s * 0.36} r={s * 0.16} fill="#fff" opacity="0.18" />
     </g>
   )
@@ -221,17 +276,33 @@ const Scenery = (() => {
             <stop offset="0%" stopColor="#fbf1d6" />
             <stop offset="100%" stopColor="#ecd9ab" />
           </radialGradient>
-          <marker id="arrowHead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <marker
+            id="arrowHead"
+            viewBox="0 0 10 10"
+            refX="7"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
             <path d="M0 0 L10 5 L0 10 Z" fill="#fff4c2" stroke={INK} strokeWidth="1" />
           </marker>
         </defs>
-        <rect x={BASE.x - 400} y={BASE.y - 400} width={BASE.w + 800} height={BASE.h + 800} fill="#557a40" />
+        <rect
+          x={BASE.x - 400}
+          y={BASE.y - 400}
+          width={BASE.w + 800}
+          height={BASE.h + 800}
+          fill="#557a40"
+        />
         <rect x={BASE.x} y={BASE.y} width={BASE.w} height={BASE.h} rx="28" fill="url(#floor)" />
         <rect x={BASE.x} y={BASE.y} width={BASE.w} height={BASE.h} rx="28" fill="url(#moss)" />
         {Object.entries(FOREST_POLYS).map(([id, poly]) => (
           <polygon
             key={id}
-            points={inset(poly, 0.16).map((p) => p.join(',')).join(' ')}
+            points={inset(poly, 0.16)
+              .map((p) => p.join(','))
+              .join(' ')}
             fill="url(#forestFill)"
             opacity="0.55"
             stroke="#35562b"
@@ -239,17 +310,65 @@ const Scenery = (() => {
             strokeLinejoin="round"
           />
         ))}
-        <path d={RIVER_D} fill="none" stroke="#2f6f96" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" opacity="0.9" />
-        <path d={RIVER_D} fill="none" stroke="#5aa6d1" strokeWidth="18" strokeLinecap="round" strokeLinejoin="round" />
-        <path d={RIVER_D} fill="none" stroke="#bfe3f2" strokeWidth="2.4" strokeDasharray="18 26" strokeLinecap="round" opacity="0.8" />
+        <path
+          d={RIVER_D}
+          fill="none"
+          stroke="#2f6f96"
+          strokeWidth="26"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.9"
+        />
+        <path
+          d={RIVER_D}
+          fill="none"
+          stroke="#5aa6d1"
+          strokeWidth="18"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={RIVER_D}
+          fill="none"
+          stroke="#bfe3f2"
+          strokeWidth="2.4"
+          strokeDasharray="18 26"
+          strokeLinecap="round"
+          opacity="0.8"
+        />
         {ROADS.map(([a, b]) => {
           const A = clearingDef(a)
           const B = clearingDef(b)
           return (
             <g key={`${a}-${b}`}>
-              <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="#8a6a3e" strokeWidth="20" strokeLinecap="round" />
-              <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="#d4b07a" strokeWidth="14" strokeLinecap="round" />
-              <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="#b99260" strokeWidth="2" strokeDasharray="3 13" strokeLinecap="round" />
+              <line
+                x1={A.x}
+                y1={A.y}
+                x2={B.x}
+                y2={B.y}
+                stroke="#8a6a3e"
+                strokeWidth="20"
+                strokeLinecap="round"
+              />
+              <line
+                x1={A.x}
+                y1={A.y}
+                x2={B.x}
+                y2={B.y}
+                stroke="#d4b07a"
+                strokeWidth="14"
+                strokeLinecap="round"
+              />
+              <line
+                x1={A.x}
+                y1={A.y}
+                x2={B.x}
+                y2={B.y}
+                stroke="#b99260"
+                strokeWidth="2"
+                strokeDasharray="3 13"
+                strokeLinecap="round"
+              />
             </g>
           )
         })}
@@ -284,18 +403,48 @@ function pillWidth(text: string, tone: string, size: number): number {
   return Math.max(size * 1.8, text.length * size * 0.56 + size) + (tone === 'wood' ? size * 1.3 : 0)
 }
 
-function PillSvg({ x, y, text, tone, size = 17 }: { x: number; y: number; text: string; tone: string; size?: number }) {
+function PillSvg({
+  x,
+  y,
+  text,
+  tone,
+  size = 17,
+}: {
+  x: number
+  y: number
+  text: string
+  tone: string
+  size?: number
+}) {
   const [bg, fg] = TONE[tone] ?? TONE.gold!
   const w = pillWidth(text, tone, size)
   const h = size * 1.6
   const log = tone === 'wood'
   return (
     <g transform={`translate(${x} ${y})`}>
-      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} fill={bg} stroke={INK} strokeWidth={Math.max(1.2, size / 11)} />
+      <rect
+        x={-w / 2}
+        y={-h / 2}
+        width={w}
+        height={h}
+        rx={h / 2}
+        fill={bg}
+        stroke={INK}
+        strokeWidth={Math.max(1.2, size / 11)}
+      />
       {log && (
-        <g transform={`translate(${-w / 2 + size * 0.25} ${-size * 0.62}) scale(${size / 26})`}>{pieceGlyph('wood', '#a8743f')}</g>
+        <g transform={`translate(${-w / 2 + size * 0.25} ${-size * 0.62}) scale(${size / 26})`}>
+          {pieceGlyph('wood', '#a8743f')}
+        </g>
       )}
-      <text x={log ? size * 0.55 : 0} y={size * 0.36} textAnchor="middle" fontSize={size} fontWeight="800" fill={fg}>
+      <text
+        x={log ? size * 0.55 : 0}
+        y={size * 0.36}
+        textAnchor="middle"
+        fontSize={size}
+        fontWeight="800"
+        fill={fg}
+      >
         {text}
       </text>
     </g>
@@ -311,17 +460,17 @@ interface ClearingViewProps {
   selected: boolean
   pulse: boolean
   woodSource: boolean
-  /** SVG units per CSS pixel (inside the clearing's own scale). */
-  unit: number
   onTap?: (id: number) => void
 }
 
-function ClearingView({ state, id, target, selected, pulse, woodSource, unit, onTap }: ClearingViewProps) {
+function ClearingView({ state, id, target, selected, pulse, woodSource, onTap }: ClearingViewProps) {
   const def = clearingDef(id)
   const c = state.clearings[id - 1]!
   const rule = getClearingRule(state, id)
   const total = totalSlots(id)
-  const slots: ({ kind: 'building'; b: (typeof c.buildings)[number] } | { kind: 'ruin' } | { kind: 'open' })[] = [
+  const slots: (
+    { kind: 'building'; b: (typeof c.buildings)[number] } | { kind: 'ruin' } | { kind: 'open' }
+  )[] = [
     ...c.buildings.map((b) => ({ kind: 'building' as const, b })),
     ...(c.ruin ? [{ kind: 'ruin' as const }] : []),
   ]
@@ -329,7 +478,9 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, unit, on
   const slotSize = 28
   const gap = 5
   const slotsW = slots.length * slotSize + (slots.length - 1) * gap
-  const warriorGroups = (['marquise', 'eyrie', 'alliance'] as Faction[]).filter((f) => c.warriors[f] > 0)
+  const warriorGroups = (['marquise', 'eyrie', 'alliance'] as Faction[]).filter(
+    (f) => c.warriors[f] > 0,
+  )
   const wood = c.tokens.filter((t) => t.type === 'wood').length
   const keep = c.tokens.some((t) => t.type === 'keep')
   const sympathy = c.tokens.some((t) => t.type === 'sympathy')
@@ -348,8 +499,17 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, unit, on
     ...(c.ruin ? ['Ruins'] : []),
     ...(hasPawn ? ['Vagabond'] : []),
   ]
-  const label = `Clearing ${id}, ${SUIT_NAME[def.suit]}${rule.ruler ? `, ${FACTION_SHORT[rule.ruler]} rule` : ''}${pieceText.length ? '. ' + pieceText.join(', ') : ''}`
-  const cls = ['clearing', target ? 'is-target' : '', selected ? 'is-selected' : '', pulse ? 'is-pulse' : '']
+  const label =
+    `Clearing ${id}, ${SUIT_NAME[def.suit]}${rule.ruler ? `, ${FACTION_SHORT[rule.ruler]} rule` : ''}${pieceText.length ? '. ' + pieceText.join(', ') : ''}` +
+    (target?.pips?.length
+      ? `. ${target.pips.map((pp) => (pp.tone === 'wood' ? `${pp.text} Wood` : pp.text)).join(', ')}`
+      : '')
+  const cls = [
+    'clearing',
+    target ? 'is-target' : '',
+    selected ? 'is-selected' : '',
+    pulse ? 'is-pulse' : '',
+  ]
     .filter(Boolean)
     .join(' ')
   return (
@@ -357,137 +517,196 @@ function ClearingView({ state, id, target, selected, pulse, woodSource, unit, on
       className={cls}
       transform={`translate(${def.x} ${def.y}) scale(${K})`}
       data-clearing={id}
-      role="button"
-      tabIndex={0}
-      aria-label={label}
+      data-label={label}
       onClick={() => onTap?.(id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onTap?.(id)
-        }
-      }}
     >
-      {target && <circle className="glow" r={R + 16} />}
-      {pulse && <circle className="pulse-ring" r={R + 12} />}
-      {selected && <circle r={R + 10} fill="none" stroke="#fff4c2" strokeWidth="6" />}
-      <circle r={R + 4} fill={INK} opacity="0.35" transform="translate(3 5)" />
-      <circle r={R + 3.5} fill="none" stroke={INK} strokeWidth="2" />
-      <circle r={R} fill="url(#parch)" stroke={SUIT_COLOR[def.suit]} strokeWidth="7" />
-      {woodSource && <circle r={R + 8} fill="none" stroke="#f6c945" strokeWidth="4" strokeDasharray="6 6" className="spin" />}
-      {/* Rule crown */}
-      {rule.ruler && (
-        <g transform="translate(0 -66)">
-          <path
-            d="M-15 4 L-8 -4 L0 -12 L8 -4 L15 4 L13 12 H-13 Z"
-            fill={FACTION_COLOR[rule.ruler]}
-            stroke={INK}
-            strokeWidth="2"
-            strokeLinejoin="round"
+      {/* Visuals are summarised by the hit circle's accessible name below. */}
+      <g aria-hidden="true">
+        {target && <circle className="glow" r={R + 16} />}
+        {pulse && <circle className="pulse-ring" r={R + 12} />}
+        {selected && <circle r={R + 10} fill="none" stroke="#fff4c2" strokeWidth="6" />}
+        <circle r={R + 4} fill={INK} opacity="0.35" transform="translate(3 5)" />
+        <circle r={R + 3.5} fill="none" stroke={INK} strokeWidth="2" />
+        <circle r={R} fill="url(#parch)" stroke={SUIT_COLOR[def.suit]} strokeWidth="7" />
+        {woodSource && (
+          <circle
+            r={R + 8}
+            fill="none"
+            stroke="#f6c945"
+            strokeWidth="4"
+            strokeDasharray="6 6"
+            className="spin"
           />
-          <path d="M-15 4 L-8 -4 L0 -12 L8 -4 L15 4" fill="none" stroke="#f6c945" strokeWidth="2.4" strokeLinejoin="round" />
-          {rule.eyrieTiebreak && (
-            <g transform="translate(19 -6)">
-              <circle r="9" fill="#f6c945" stroke={INK} strokeWidth="1.6" />
-              <text y="4.4" textAnchor="middle" fontSize="14" fontWeight="900" fill={INK}>
-                =
-              </text>
-            </g>
-          )}
-        </g>
-      )}
-      {/* Suit badge + number */}
-      <g transform="translate(-50 -40)">
-        <circle r="16" fill={SUIT_COLOR[def.suit]} stroke={INK} strokeWidth="2" />
-        <g transform="translate(-11 -11) scale(0.92)">{suitGlyph(def.suit, CREAM, SUIT_COLOR[def.suit])}</g>
-      </g>
-      <g transform="translate(50 -40)">
-        <circle r="16" fill={INK} stroke={CREAM} strokeWidth="2" />
-        <text y="6.6" textAnchor="middle" fontSize="19" fontWeight="900" fill={CREAM}>
-          {id}
-        </text>
-      </g>
-      {/* Building slots */}
-      <g transform={`translate(${-slotsW / 2} -38)`}>
-        {slots.map((sl, i) => {
-          const x = i * (slotSize + gap)
-          if (sl.kind === 'open')
-            return (
-              <rect key={i} x={x} y={0} width={slotSize} height={slotSize} rx="5" fill="#fff8e6" stroke="#8a7350" strokeWidth="1.8" strokeDasharray="4 3" />
-            )
-          if (sl.kind === 'ruin')
-            return (
-              <g key={i} transform={`translate(${x} 0)`}>
-                <rect width={slotSize} height={slotSize} rx="5" fill="#d8d2c2" stroke={INK} strokeWidth="1.4" />
-                <g transform="scale(0.875)">{pieceGlyph('ruin', '#888')}</g>
-              </g>
-            )
-          const col = FACTION_COLOR[sl.b.faction]
-          return (
-            <g key={i} transform={`translate(${x} 0)`}>
-              <rect width={slotSize} height={slotSize} rx="5" fill={col} stroke={INK} strokeWidth="1.6" />
-              <g transform="translate(2.2 2.2) scale(0.74)">{pieceGlyph(sl.b.type, col)}</g>
-              {sl.b.suit && <circle cx={slotSize - 3} cy={slotSize - 3} r="5" fill={SUIT_COLOR[sl.b.suit]} stroke={INK} strokeWidth="1.2" />}
-            </g>
-          )
-        })}
-      </g>
-      {/* Warriors */}
-      <g transform={`translate(${-(warriorGroups.length * 34 - 4) / 2} -4)`}>
-        {warriorGroups.map((f, i) => (
-          <g key={f} transform={`translate(${i * 34} 0)`}>
-            <g transform="scale(0.92)">{warriorGlyph(f, FACTION_COLOR[f])}</g>
-            <g transform="translate(26 27)">
-              <circle r="10.5" fill={CREAM} stroke={INK} strokeWidth="1.6" />
-              <text y="5.4" textAnchor="middle" fontSize="15.5" fontWeight="900" fill={INK}>
-                {c.warriors[f]}
-              </text>
-            </g>
-          </g>
-        ))}
-      </g>
-      {/* Tokens on the rim */}
-      <g transform={`translate(${-(tokens.length * 30 - 4) / 2} 34)`}>
-        {tokens.map((t, i) => (
-          <g key={t} transform={`translate(${i * 30} 0)`}>
-            {t === 'wood' ? (
-              <g transform="scale(0.82)">{pieceGlyph('wood', '#a8743f')}</g>
-            ) : (
-              <g>
-                <circle cx="13" cy="13" r="13" fill={FACTION_COLOR[t === 'keep' ? 'marquise' : 'alliance']} stroke={INK} strokeWidth="1.6" />
-                <g transform="translate(1.6 1.6) scale(0.72)">{pieceGlyph(t, FACTION_COLOR[t === 'keep' ? 'marquise' : 'alliance'])}</g>
-              </g>
-            )}
-            {t === 'wood' && wood > 1 && (
-              <g transform="translate(24 6)">
-                <circle r="8" fill="#8a5a2b" stroke={INK} strokeWidth="1.2" />
-                <text y="4.2" textAnchor="middle" fontSize="11" fontWeight="900" fill="#fff">
-                  {wood}
+        )}
+        {/* Rule crown */}
+        {rule.ruler && (
+          <g transform="translate(0 -66)">
+            <path
+              d="M-15 4 L-8 -4 L0 -12 L8 -4 L15 4 L13 12 H-13 Z"
+              fill={FACTION_COLOR[rule.ruler]}
+              stroke={INK}
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M-15 4 L-8 -4 L0 -12 L8 -4 L15 4"
+              fill="none"
+              stroke="#f6c945"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
+            />
+            {rule.eyrieTiebreak && (
+              <g transform="translate(19 -6)">
+                <circle r="9" fill="#f6c945" stroke={INK} strokeWidth="1.6" />
+                <text y="4.4" textAnchor="middle" fontSize="14" fontWeight="900" fill={INK}>
+                  =
                 </text>
               </g>
             )}
           </g>
-        ))}
-      </g>
-      {hasPawn && (
-        <g transform={`translate(${R - 4} 2)`} className="pawn">
-          <circle r="21" fill={CREAM} stroke={INK} strokeWidth="2" />
-          <circle r="21" fill="none" stroke="#d69828" strokeWidth="3" opacity="0.9" />
-          <g transform="translate(-16 -18) scale(1.05)">{warriorGlyph('vagabond', FACTION_COLOR.vagabond)}</g>
+        )}
+        {/* Suit badge + number */}
+        <g transform="translate(-50 -40)">
+          <circle r="16" fill={SUIT_COLOR[def.suit]} stroke={INK} strokeWidth="2" />
+          <g transform="translate(-11 -11) scale(0.92)">
+            {suitGlyph(def.suit, CREAM, SUIT_COLOR[def.suit])}
+          </g>
         </g>
-      )}
-      {target?.pips?.length ? (
-        <g transform={`translate(0 ${R + 4 + 8 * unit})`}>
-          {target.pips.map((pp, i) => {
-            const size = 11 * unit
-            const widths = target.pips!.map((q) => pillWidth(q.text, q.tone, size) + 4)
-            const total = widths.reduce((a, b) => a + b, 0)
-            const x = -total / 2 + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i]! / 2
-            return <PillSvg key={i} x={x} y={0} text={pp.text} tone={pp.tone} size={size} />
+        <g transform="translate(50 -40)">
+          <circle r="16" fill={INK} stroke={CREAM} strokeWidth="2" />
+          <text y="6.6" textAnchor="middle" fontSize="19" fontWeight="900" fill={CREAM}>
+            {id}
+          </text>
+        </g>
+        {/* Building slots */}
+        <g transform={`translate(${-slotsW / 2} -38)`}>
+          {slots.map((sl, i) => {
+            const x = i * (slotSize + gap)
+            if (sl.kind === 'open')
+              return (
+                <rect
+                  key={i}
+                  x={x}
+                  y={0}
+                  width={slotSize}
+                  height={slotSize}
+                  rx="5"
+                  fill="#fff8e6"
+                  stroke="#8a7350"
+                  strokeWidth="1.8"
+                  strokeDasharray="4 3"
+                />
+              )
+            if (sl.kind === 'ruin')
+              return (
+                <g key={i} transform={`translate(${x} 0)`}>
+                  <rect
+                    width={slotSize}
+                    height={slotSize}
+                    rx="5"
+                    fill="#d8d2c2"
+                    stroke={INK}
+                    strokeWidth="1.4"
+                  />
+                  <g transform="scale(0.875)">{pieceGlyph('ruin', '#888')}</g>
+                </g>
+              )
+            const col = FACTION_COLOR[sl.b.faction]
+            return (
+              <g key={i} transform={`translate(${x} 0)`}>
+                <rect
+                  width={slotSize}
+                  height={slotSize}
+                  rx="5"
+                  fill={col}
+                  stroke={INK}
+                  strokeWidth="1.6"
+                />
+                <g transform="translate(2.2 2.2) scale(0.74)">{pieceGlyph(sl.b.type, col)}</g>
+                {sl.b.suit && (
+                  <circle
+                    cx={slotSize - 3}
+                    cy={slotSize - 3}
+                    r="5"
+                    fill={SUIT_COLOR[sl.b.suit]}
+                    stroke={INK}
+                    strokeWidth="1.2"
+                  />
+                )}
+              </g>
+            )
           })}
         </g>
-      ) : null}
-      <circle r={R + 6} fill="transparent" className="hit" />
+        {/* Warriors */}
+        <g transform={`translate(${-(warriorGroups.length * 34 - 4) / 2} -4)`}>
+          {warriorGroups.map((f, i) => (
+            <g key={f} transform={`translate(${i * 34} 0)`}>
+              <g transform="scale(0.92)">{warriorGlyph(f, FACTION_COLOR[f])}</g>
+              <g transform="translate(26 27)">
+                <circle r="10.5" fill={CREAM} stroke={INK} strokeWidth="1.6" />
+                <text y="5.4" textAnchor="middle" fontSize="15.5" fontWeight="900" fill={INK}>
+                  {c.warriors[f]}
+                </text>
+              </g>
+            </g>
+          ))}
+        </g>
+        {/* Tokens on the rim */}
+        <g transform={`translate(${-(tokens.length * 30 - 4) / 2} 34)`}>
+          {tokens.map((t, i) => (
+            <g key={t} transform={`translate(${i * 30} 0)`}>
+              {t === 'wood' ? (
+                <g transform="scale(0.82)">{pieceGlyph('wood', '#a8743f')}</g>
+              ) : (
+                <g>
+                  <circle
+                    cx="13"
+                    cy="13"
+                    r="13"
+                    fill={FACTION_COLOR[t === 'keep' ? 'marquise' : 'alliance']}
+                    stroke={INK}
+                    strokeWidth="1.6"
+                  />
+                  <g transform="translate(1.6 1.6) scale(0.72)">
+                    {pieceGlyph(t, FACTION_COLOR[t === 'keep' ? 'marquise' : 'alliance'])}
+                  </g>
+                </g>
+              )}
+              {t === 'wood' && wood > 1 && (
+                <g transform="translate(24 6)">
+                  <circle r="8" fill="#8a5a2b" stroke={INK} strokeWidth="1.2" />
+                  <text y="4.2" textAnchor="middle" fontSize="11" fontWeight="900" fill="#fff">
+                    {wood}
+                  </text>
+                </g>
+              )}
+            </g>
+          ))}
+        </g>
+        {hasPawn && (
+          <g transform={`translate(${R - 4} 2)`} className="pawn">
+            <circle r="21" fill={CREAM} stroke={INK} strokeWidth="2" />
+            <circle r="21" fill="none" stroke="#d69828" strokeWidth="3" opacity="0.9" />
+            <g transform="translate(-16 -18) scale(1.05)">
+              {warriorGlyph('vagabond', FACTION_COLOR.vagabond)}
+            </g>
+          </g>
+        )}
+      </g>
+      <circle
+        r={R + 6}
+        fill="transparent"
+        className="hit"
+        role="button"
+        tabIndex={0}
+        aria-label={label}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onTap?.(id)
+          }
+        }}
+      />
     </g>
   )
 }
@@ -512,26 +731,55 @@ export function WoodlandMap({
   const gesture = useRef<{ view: typeof BASE; pts: Pt[]; dist: number } | null>(null)
   const moved = useRef(false)
   const down = useRef<Pt | null>(null)
-  const [box, setBox] = useState({ w: 390, h: 300 })
-  useEffect(() => {
-    const svg = svgRef.current
-    if (!svg || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
-      const r = svg.getBoundingClientRect()
-      if (r.width > 0 && r.height > 0) setBox({ w: r.width, h: r.height })
-    })
-    ro.observe(svg)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [wrap, setWrap] = useState({ w: 390, h: 300 })
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const measure = () => {
+      const r = el.getBoundingClientRect()
+      if (r.width > 0 && r.height > 0)
+        setWrap((o) => (o.w === r.width && o.h === r.height ? o : { w: r.width, h: r.height }))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
     return () => ro.disconnect()
   }, [])
+  // Keep the zoom buttons off the clearings: use the letterbox when there is one,
+  // otherwise shrink the fitted map just enough to free a strip for them.
+  const fitH = wrap.w / ASPECT
+  let svgH = wrap.h
+  let ctlCol = false
+  if ((wrap.h - fitH) / 2 < ZPAD) {
+    if ((wrap.w - wrap.h * ASPECT) / 2 >= ZPAD) ctlCol = true
+    else {
+      const h1 = 2 * wrap.h - fitH - 2 * ZPAD
+      svgH = h1 >= fitH ? Math.min(wrap.h, h1) : Math.max(60, wrap.h - ZPAD)
+    }
+  }
+  const box = { w: wrap.w, h: svgH }
   /** SVG units per CSS pixel at the current zoom (keeps labels a constant on-screen size). */
   const upp = Math.max(view.w / box.w, view.h / box.h)
-
+  /** Slide a centred pill sideways so edge clearings don't clip their popups. */
+  const keepInView = (x: number, text: string, tone: string, size: number) => {
+    const half = pillWidth(text, tone, size) / 2 + 4 * upp
+    const visW = box.w * upp
+    const left = view.x + view.w / 2 - visW / 2
+    const right = left + visW
+    if (right - left <= half * 2) return x
+    return Math.min(right - half, Math.max(left + half, x))
+  }
   const clearingTargets = useMemo(() => {
     const m = new Map<number, MapTarget>()
     for (const t of targets) if (t.kind === 'clearing') m.set(Number(t.id), t)
     return m
   }, [targets])
-  const forestTargets = useMemo(() => new Set(targets.filter((t) => t.kind === 'forest').map((t) => t.id)), [targets])
+  const forestTargets = useMemo(
+    () => new Set(targets.filter((t) => t.kind === 'forest').map((t) => t.id)),
+    [targets],
+  )
 
   const clamp = useCallback((v: typeof BASE) => {
     const w = Math.max(MIN_W, Math.min(BASE.w, v.w))
@@ -541,18 +789,15 @@ export function WoodlandMap({
     return { x, y, w, h }
   }, [])
 
-  const toSvg = useCallback(
-    (px: number, py: number, v: typeof BASE): Pt => {
-      const svg = svgRef.current
-      if (!svg) return [px, py]
-      const r = svg.getBoundingClientRect()
-      const k = Math.max(v.w / (r.width || 1), v.h / (r.height || 1))
-      const offX = (r.width - v.w / k) / 2
-      const offY = (r.height - v.h / k) / 2
-      return [v.x + (px - r.left - offX) * k, v.y + (py - r.top - offY) * k]
-    },
-    [],
-  )
+  const toSvg = useCallback((px: number, py: number, v: typeof BASE): Pt => {
+    const svg = svgRef.current
+    if (!svg) return [px, py]
+    const r = svg.getBoundingClientRect()
+    const k = Math.max(v.w / (r.width || 1), v.h / (r.height || 1))
+    const offX = (r.width - v.w / k) / 2
+    const offY = (r.height - v.h / k) / 2
+    return [v.x + (px - r.left - offX) * k, v.y + (py - r.top - offY) * k]
+  }, [])
 
   const zoomAt = useCallback(
     (factor: number, center?: Pt) => {
@@ -560,7 +805,12 @@ export function WoodlandMap({
         const c: Pt = center ?? [v.x + v.w / 2, v.y + v.h / 2]
         const w = Math.max(MIN_W, Math.min(BASE.w, v.w / factor))
         const k = w / v.w
-        return clamp({ x: c[0] - (c[0] - v.x) * k, y: c[1] - (c[1] - v.y) * k, w, h: (w / BASE.w) * BASE.h })
+        return clamp({
+          x: c[0] - (c[0] - v.x) * k,
+          y: c[1] - (c[1] - v.y) * k,
+          w,
+          h: (w / BASE.w) * BASE.h,
+        })
       })
     },
     [clamp],
@@ -584,7 +834,8 @@ export function WoodlandMap({
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const pts = [...pointers.current.values()].map((p) => [p.x, p.y] as Pt)
     const g = gesture.current
-    if (down.current && Math.hypot(e.clientX - down.current[0], e.clientY - down.current[1]) > 8) moved.current = true
+    if (down.current && Math.hypot(e.clientX - down.current[0], e.clientY - down.current[1]) > 8)
+      moved.current = true
     if (pts.length >= 2 && g.pts.length >= 2 && g.dist > 0) {
       moved.current = true
       const dist = Math.hypot(pts[0]![0] - pts[1]![0], pts[0]![1] - pts[1]![1])
@@ -592,7 +843,14 @@ export function WoodlandMap({
       const c = toSvg(mid[0], mid[1], g.view)
       const w = Math.max(MIN_W, Math.min(BASE.w, (g.view.w * g.dist) / dist))
       const k = w / g.view.w
-      setView(clamp({ x: c[0] - (c[0] - g.view.x) * k, y: c[1] - (c[1] - g.view.y) * k, w, h: (w / BASE.w) * BASE.h }))
+      setView(
+        clamp({
+          x: c[0] - (c[0] - g.view.x) * k,
+          y: c[1] - (c[1] - g.view.y) * k,
+          w,
+          h: (w / BASE.w) * BASE.h,
+        }),
+      )
       return
     }
     if (pts.length === 1 && g.view.w < BASE.w && moved.current) {
@@ -614,9 +872,10 @@ export function WoodlandMap({
   const zoomed = view.w < BASE.w - 1
 
   return (
-    <div className="map-wrap">
+    <div className="map-wrap" ref={wrapRef}>
       <svg
         ref={svgRef}
+        style={svgH < wrap.h ? { height: svgH } : undefined}
         className={`woodland-map${zoomed ? ' is-zoomed' : ''}`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         preserveAspectRatio="xMidYMid meet"
@@ -662,7 +921,12 @@ export function WoodlandMap({
                 <g transform={`translate(${f.x} ${f.y})`}>
                   <circle r="26" fill="#f6c945" stroke={INK} strokeWidth="2" className="forest-dot" />
                   <g transform="translate(-14 -14) scale(1.16)" color={INK}>
-                    <path d="M12 2 L18.6 11 H15.4 L20 17 H4 L8.6 11 H5.4 Z" fill="#3e6b37" stroke={INK} strokeWidth="1.2" />
+                    <path
+                      d="M12 2 L18.6 11 H15.4 L20 17 H4 L8.6 11 H5.4 Z"
+                      fill="#3e6b37"
+                      stroke={INK}
+                      strokeWidth="1.2"
+                    />
                   </g>
                 </g>
               )}
@@ -677,8 +941,27 @@ export function WoodlandMap({
               const B = clearingDef(b)
               return (
                 <g key={`${a}-${b}`}>
-                  <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="#f6c945" strokeWidth="18" strokeLinecap="round" opacity="0.5" />
-                  <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="#fff1b0" strokeWidth="5" strokeLinecap="round" strokeDasharray="10 12" className="march" />
+                  <line
+                    x1={A.x}
+                    y1={A.y}
+                    x2={B.x}
+                    y2={B.y}
+                    stroke="#f6c945"
+                    strokeWidth="18"
+                    strokeLinecap="round"
+                    opacity="0.5"
+                  />
+                  <line
+                    x1={A.x}
+                    y1={A.y}
+                    x2={B.x}
+                    y2={B.y}
+                    stroke="#fff1b0"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray="10 12"
+                    className="march"
+                  />
                 </g>
               )
             })}
@@ -693,16 +976,40 @@ export function WoodlandMap({
             selected={selectedSet.has(c.id)}
             pulse={pulseSet.has(c.id)}
             woodSource={woodSources.has(c.id)}
-            unit={upp / K}
             onTap={onClearing}
           />
         ))}
+        {/* Target pips (Wood cost, Ruins, Outrage!) sit above every clearing so neighbours never hide them. */}
+        <g className="pips" aria-hidden="true">
+          {targets.map((t) => {
+            if (t.kind !== 'clearing' || !t.pips?.length) return null
+            const def = clearingDef(Number(t.id))
+            const size = 11 * upp
+            const widths = t.pips.map((q) => pillWidth(q.text, q.tone, size) + 4)
+            const total = widths.reduce((a, b) => a + b, 0)
+            return (
+              <g key={t.id} transform={`translate(${def.x} ${def.y + R * K + 2 * upp})`}>
+                {t.pips.map((pp, i) => {
+                  const x = -total / 2 + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i]! / 2
+                  return <PillSvg key={i} x={x} y={0} text={pp.text} tone={pp.tone} size={size} />
+                })}
+              </g>
+            )
+          })}
+        </g>
         {/* Vagabond in a forest */}
         {vagabondLoc?.kind === 'forest' && (
-          <g transform={`translate(${locPoint(vagabondLoc)[0]} ${locPoint(vagabondLoc)[1]})`} className="pawn" aria-label="Vagabond in the forest">
+          <g
+            transform={`translate(${locPoint(vagabondLoc)[0]} ${locPoint(vagabondLoc)[1]})`}
+            className="pawn"
+            role="img"
+            aria-label="Vagabond in the forest"
+          >
             <circle r="23" fill={CREAM} stroke={INK} strokeWidth="2" />
             <circle r="23" fill="none" stroke="#d69828" strokeWidth="3" />
-            <g transform="translate(-17 -19) scale(1.1)">{warriorGlyph('vagabond', FACTION_COLOR.vagabond)}</g>
+            <g transform="translate(-17 -19) scale(1.1)">
+              {warriorGlyph('vagabond', FACTION_COLOR.vagabond)}
+            </g>
           </g>
         )}
         {/* Move / Slip arrows */}
@@ -718,8 +1025,28 @@ export function WoodlandMap({
           const ey = y2 - ((y2 - y1) * r2) / d
           return (
             <g key={i} className={`arrow${a.strong ? ' strong' : ''}`} aria-hidden="true">
-              <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={INK} strokeWidth={a.strong ? 13 : 10} strokeLinecap="round" opacity="0.55" />
-              <line x1={sx} y1={sy} x2={ex} y2={ey} stroke="#fff4c2" strokeWidth={a.strong ? 7 : 5} strokeLinecap="round" strokeDasharray={a.strong ? undefined : '12 10'} markerEnd="url(#arrowHead)" className={a.strong ? '' : 'march'} />
+              <line
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                stroke={INK}
+                strokeWidth={a.strong ? 13 : 10}
+                strokeLinecap="round"
+                opacity="0.55"
+              />
+              <line
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                stroke="#fff4c2"
+                strokeWidth={a.strong ? 7 : 5}
+                strokeLinecap="round"
+                strokeDasharray={a.strong ? undefined : '12 10'}
+                markerEnd="url(#arrowHead)"
+                className={a.strong ? '' : 'march'}
+              />
             </g>
           )
         })}
@@ -727,7 +1054,11 @@ export function WoodlandMap({
         {popups.map((p) => {
           const c = clearingDef(p.clearingId)
           return (
-            <g key={p.key} transform={`translate(${c.x} ${c.y - 30})`} aria-hidden="true">
+            <g
+              key={p.key}
+              transform={`translate(${keepInView(c.x, p.label, p.tone, 15 * upp)} ${c.y - 30})`}
+              aria-hidden="true"
+            >
               <g className="popup" style={{ animationDelay: `${p.delay}ms` }}>
                 <PillSvg x={0} y={0} text={p.label} tone={p.tone} size={15 * upp} />
               </g>
@@ -735,19 +1066,41 @@ export function WoodlandMap({
           )
         })}
         {verdict && (
-          <g transform={`translate(${clearingDef(verdict.clearingId).x} ${clearingDef(verdict.clearingId).y + 4})`} className="verdict" aria-hidden="true">
-            <PillSvg x={0} y={0} text={(verdict.ok ? '✓ ' : '✕ ') + verdict.text} tone={verdict.ok ? 'green' : 'red'} size={14 * upp} />
+          <g
+            transform={`translate(${keepInView(clearingDef(verdict.clearingId).x, (verdict.ok ? '✓ ' : '✕ ') + verdict.text, verdict.ok ? 'green' : 'red', 14 * upp)} ${clearingDef(verdict.clearingId).y + 4})`}
+            className="verdict"
+            aria-hidden="true"
+          >
+            <PillSvg
+              x={0}
+              y={0}
+              text={(verdict.ok ? '✓ ' : '✕ ') + verdict.text}
+              tone={verdict.ok ? 'green' : 'red'}
+              size={14 * upp}
+            />
           </g>
         )}
       </svg>
-      <div className="zoom-ctl">
+      <div className={`zoom-ctl${ctlCol ? ' is-col' : ''}`}>
         <button type="button" className="zbtn" aria-label="Zoom in" onClick={() => zoomAt(1.4)}>
           <Glyph name="plus" size={20} />
         </button>
-        <button type="button" className="zbtn" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.4)} disabled={!zoomed}>
+        <button
+          type="button"
+          className="zbtn"
+          aria-label="Zoom out"
+          onClick={() => zoomAt(1 / 1.4)}
+          disabled={!zoomed}
+        >
           <Glyph name="minus" size={20} />
         </button>
-        <button type="button" className="zbtn" aria-label="Fit map" onClick={() => setView(BASE)} disabled={!zoomed}>
+        <button
+          type="button"
+          className="zbtn"
+          aria-label="Fit map"
+          onClick={() => setView(BASE)}
+          disabled={!zoomed}
+        >
           <Glyph name="fit" size={20} />
         </button>
       </div>

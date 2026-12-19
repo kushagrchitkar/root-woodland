@@ -4,3 +4,4 @@ coverage/
 *.tsbuildinfo
 *.local
 .DS_Store
+.qa-screenshots/

@@ -9,6 +9,7 @@ import {
   clearingDef,
   craftProblem,
   eyrieRules,
+  forestDef,
   marquiseRules,
   quest,
   vagabondRules,
@@ -148,11 +149,6 @@ export function ActionChip({
       type="button"
       className={`chip${entry.available ? '' : ' is-locked'}${entry.preview?.turmoilRisk ? ' is-risky' : ''}`}
       onClick={() => onTap(entry)}
-      aria-label={
-        entry.available
-          ? `${entry.shortLabel}${vp ? `, ${vp} VP` : ''}`
-          : `${entry.shortLabel}, locked: ${entry.lockReason?.shortText ?? ''}`
-      }
       data-entry={entry.key}
     >
       <span className="chip-ico">
@@ -163,15 +159,24 @@ export function ActionChip({
         {entry.available ? (
           <span className="chip-meta">
             <CostRow icons={entry.costIcons} />
-            {vp && !isBattle && <span className="vp-badge">{vp}★</span>}
-            {isBattle && vp && <span className="vp-badge">≤{entry.preview!.vpRange[1]}★</span>}
+            {vp && !isBattle && (
+              <span className="vp-badge">
+                {vp}★<span className="sr-only"> VP</span>
+              </span>
+            )}
+            {isBattle && vp && (
+              <span className="vp-badge">
+                ≤{entry.preview!.vpRange[1]}★<span className="sr-only"> VP</span>
+              </span>
+            )}
             {entry.preview?.triggersOutrage && <span className="warn-badge">Outrage</span>}
             {entry.preview?.turmoilRisk && <span className="warn-badge red">Turmoil</span>}
           </span>
         ) : (
           <span className="lock-pill">
             <Glyph name="lock" size={11} />
-            <span>{entry.lockReason?.shortText.replace(/\+/g, ' + ')}</span>
+            <span className="sr-only">Locked: </span>
+            <span className="lock-text">{entry.lockReason?.shortText.replace(/\+/g, ' + ')}</span>
           </span>
         )}
       </span>
@@ -275,12 +280,12 @@ export function FlowPanel({
                 type="button"
                 className="opt-chip"
                 onClick={() => onPick(param, o)}
-                aria-label={k === 'f' ? `Forest ${id}` : `Clearing ${id}`}
+                aria-label={k === 'f' ? `Forest between clearings ${forestDef(id!).clearings.join(', ')}` : `Clearing ${id}`}
               >
                 {k === 'f' ? (
                   <>
                     <Glyph name="forest" size={18} />
-                    <span>Forest</span>
+                    <span>{forestDef(id!).clearings.join('·')}</span>
                   </>
                 ) : (
                   clearingChipLabel(Number(id))

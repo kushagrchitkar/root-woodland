@@ -19,7 +19,7 @@ import {
   type GameState,
   type TutorialSession,
 } from './engine'
-import { RecapModal, buildRecap, type BattleRecap } from './ui/BattleModal'
+import { buildRecap } from './ui/BattleModal'
 import { GameScreen } from './ui/GameScreen'
 import {
   loadGame,
@@ -72,12 +72,15 @@ function GameContainer({
   settings,
   onHome,
   onSettings,
+  onPlayAgain,
   shared,
 }: {
   initial: GameState
   settings: FamilySettings
   onHome: () => void
   onSettings: (s: FamilySettings) => void
+  /** Starts a fresh game in a fresh table (no leftover popups, flows or pauses). */
+  onPlayAgain: () => void
   shared: Shared
 }) {
   const [state, setState] = useState(initial)
@@ -121,7 +124,7 @@ function GameContainer({
       onBotFast={shared.onBotFast}
       onHold={setHold}
       onHome={onHome}
-      onPlayAgain={() => setState(newFamilyGame(settings))}
+      onPlayAgain={onPlayAgain}
       onSetup={onHome}
     />
   )
@@ -140,26 +143,38 @@ function TutorialContainer({ onHome, onFamily, shared }: { onHome: () => void; o
   const [session, setSession] = useState<TutorialSession>(createTutorialGame)
   const [paused, setPaused] = useState(false)
   const [hold, setHold] = useState(false)
-  const [recap, setRecap] = useState<BattleRecap | null>(null)
-  const serial = useRef(1000)
   const learner = getTutorialStep(session).faction
   const isAuto = useCallback((f: Faction) => f !== learner, [learner])
   const decider = getDecider(session.state)
   const suggested = useMemo(() => tutorialSuggestedAction(session), [session])
 
+  // When a battle finishes a step, keep showing that step's board (so the toppled
+  // Roost is visible) under the battle recap; move on once the recap is closed.
+  const [pending, setPending] = useState<TutorialSession | null>(null)
   const apply = (a: Action) => {
+    if (pending) return
     const probe = tryApplyAction(session.state, a)
     if (!probe.ok) throw new Error(probe.reason)
     const next = tutorialApply(session, a)
-    if (next.stepIndex !== session.stepIndex || next.finished) {
-      const r = buildRecap(probe.state, ++serial.current)
-      if (r) setRecap(r)
+    const r = next.stepIndex !== session.stepIndex && !next.finished ? buildRecap(probe.state, 0) : null
+    if (r && (!isAuto(r.attacker) || !isAuto(r.defender))) {
+      // GameScreen shows the recap for this state and releases `hold` when it closes.
+      setPending(next)
+      setSession({ ...session, state: probe.state, completed: next.completed, message: next.message })
+      return
     }
     setSession(next)
   }
+  const onHold = (v: boolean) => {
+    setHold(v)
+    if (!v && pending) {
+      setSession(pending)
+      setPending(null)
+    }
+  }
 
   useAutoPlay(
-    !session.finished && !!decider && decider !== learner && !paused && !hold && !recap,
+    !session.finished && !pending && !!decider && decider !== learner && !paused && !hold,
     shared.botFast,
     session,
     () => {
@@ -190,14 +205,14 @@ function TutorialContainer({ onHome, onFamily, shared }: { onHome: () => void; o
         botFast={shared.botFast}
         onBotPaused={setPaused}
         onBotFast={shared.onBotFast}
-        onHold={setHold}
+        onHold={onHold}
         onHome={onHome}
         hideVictory
         highlight={session.finished ? [] : getTutorialStep(session).highlightClearingIds}
         banner={
           <TutorialBanner
             session={session}
-            canDo={!!suggested && decider === learner}
+            canDo={!!suggested && decider === learner && !pending}
             onDo={() => {
               if (suggested) {
                 try {
@@ -207,13 +222,18 @@ function TutorialContainer({ onHome, onFamily, shared }: { onHome: () => void; o
                 }
               }
             }}
-            onRestart={() => setSession((s) => restartTutorialStep(s))}
-            onSkip={() => setSession((s) => skipTutorialStep(s))}
+            onRestart={() => {
+              setPending(null)
+              setSession((s) => restartTutorialStep(pending ?? s))
+            }}
+            onSkip={() => {
+              setPending(null)
+              setSession((s) => pending ?? skipTutorialStep(s))
+            }}
           />
         }
       />
-      {recap && <RecapModal key={recap.key} recap={recap} names={TUTORIAL_NAMES} onClose={() => setRecap(null)} />}
-      {session.finished && !recap && <TutorialFinish onFamily={onFamily} onHome={onHome} />}
+      {session.finished && !hold && <TutorialFinish onFamily={onFamily} onHome={onHome} />}
     </>
   )
 }
@@ -251,7 +271,7 @@ export default function App() {
   }
 
   if (screen === 'tutorial')
-    return <TutorialContainer onHome={goHome} onFamily={() => setScreen('home')} shared={shared} />
+    return <TutorialContainer onHome={goHome} onFamily={start} shared={shared} />
   if (screen === 'game' && game)
     return (
       <GameContainer
@@ -259,6 +279,7 @@ export default function App() {
         initial={game.state}
         settings={settings}
         onSettings={updateSettings}
+        onPlayAgain={start}
         onHome={goHome}
         shared={shared}
       />

@@ -8,6 +8,13 @@ export const FACTION_COLOR: Record<Faction, string> = {
   alliance: '#358444',
   vagabond: '#4a4d57',
 }
+/** Faction colours deep enough for small text on parchment (WCAG AA). */
+export const FACTION_INK: Record<Faction, string> = {
+  marquise: '#a8401a',
+  eyrie: '#2a5f99',
+  alliance: '#2a6b37',
+  vagabond: '#4a4d57',
+}
 export const FACTION_ACCENT: Record<Faction, string> = {
   marquise: '#f6b48a',
   eyrie: '#9cc3ec',
@@ -19,6 +26,13 @@ export const SUIT_COLOR: Record<Suit, string> = {
   rabbit: '#d99b26',
   mouse: '#be7236',
   bird: '#268585',
+}
+/** Deeper suit shades for light text on top (WCAG AA ≥ 4.5:1 against cream). */
+export const SUIT_DARK: Record<Suit, string> = {
+  fox: '#b03d2b',
+  rabbit: '#8f6510',
+  mouse: '#9a5523',
+  bird: '#1f6f6f',
 }
 export const SUIT_NAME: Record<Suit, string> = {
   fox: 'Fox',

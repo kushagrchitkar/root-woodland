@@ -38,7 +38,9 @@ export function VictoryScreen({
             <Meeple key={f} faction={f} size={72} />
           ))}
         </div>
-        <h2>{w.factions.map((f) => names[f]).join(' & ')} win!</h2>
+        <h2>
+          {w.factions.map((f) => names[f]).join(' & ')} {w.factions.length > 1 ? 'win' : 'wins'}!
+        </h2>
         <p className="victory-how">
           {w.reason === 'dominance' && dom !== null && dom !== undefined ? <SuitIcon suit={card(dom).suit} size={22} badge /> : <Glyph name="vp" size={22} />}
           {w.factions.map((f) => FACTION_NAME[f]).join(' + ')} · {how}

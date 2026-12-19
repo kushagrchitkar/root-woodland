@@ -17,7 +17,7 @@ import {
 } from '../engine'
 import { RootCard } from './Cards'
 import { Glyph, Icon, ItemTile, Meeple, SuitIcon } from './icons'
-import { FACTION_COLOR, FACTION_SHORT, ITEM_NAME, cap } from './theme'
+import { FACTION_COLOR, FACTION_INK, FACTION_SHORT, ITEM_NAME, SUIT_NAME, cap } from './theme'
 
 export interface BattleRecap {
   key: string
@@ -55,7 +55,7 @@ export function buildRecap(state: GameState, serial: number): BattleRecap | null
 
 function D4({ value, rolling, tone }: { value: number; rolling: boolean; tone: 'high' | 'low' }) {
   return (
-    <span className={`d4 ${tone}${rolling ? ' is-rolling' : ''}`} aria-label={rolling ? 'Rolling' : `Die shows ${value}`}>
+    <span className={`d4 ${tone}${rolling ? ' is-rolling' : ''}`} role="img" aria-label={rolling ? 'Rolling' : `Die shows ${value}`}>
       <svg viewBox="0 0 60 56" width="58" height="54" aria-hidden="true">
         <path d="M30 3 L57 52 H3 Z" fill="#fbf3df" stroke="#2b2118" strokeWidth="3" strokeLinejoin="round" />
         <path d="M30 3 L30 52 M30 3 L14 52 M30 3 L46 52" stroke="#2b2118" strokeWidth="1" opacity="0.15" />
@@ -91,7 +91,7 @@ function DiceTray({
       <div className="dice-col">
         <D4 value={high} rolling={rolling} tone="high" />
         {!rolling && (
-          <span className="die-arrow" style={{ color: FACTION_COLOR[highTo] }}>
+          <span className="die-arrow" style={{ color: FACTION_INK[highTo] }}>
             High <Glyph name="endPhase" size={14} /> <Meeple faction={highTo} size={18} /> {FACTION_SHORT[highTo]}
           </span>
         )}
@@ -99,7 +99,7 @@ function DiceTray({
       <div className="dice-col">
         <D4 value={low} rolling={rolling} tone="low" />
         {!rolling && (
-          <span className="die-arrow" style={{ color: FACTION_COLOR[lowTo] }}>
+          <span className="die-arrow" style={{ color: FACTION_INK[lowTo] }}>
             Low <Glyph name="endPhase" size={14} /> <Meeple faction={lowTo} size={18} /> {FACTION_SHORT[lowTo]}
           </span>
         )}
@@ -264,7 +264,23 @@ export function BattleModal({ state, names, isAuto, onAction }: BattleModalProps
     )
   } else if (b.step === 'assignHits') {
     const ph = b.pendingHits[0]
-    const opts = legal.filter((a): a is Extract<Action, { type: 'assignHits' }> => a.type === 'assignHits')
+    // Choices that look identical (same item types in the same condition) are the same choice for a player.
+    const seen = new Set<string>()
+    const opts = legal
+      .filter((a): a is Extract<Action, { type: 'assignHits' }> => a.type === 'assignHits')
+      .filter((a) => {
+        const sig = a.picks
+          .map((p) => {
+            if (p.kind !== 'item') return p.kind === 'building' ? p.building : p.token
+            const it = state.vagabond?.items[p.index]
+            return it ? `${it.type}:${it.exhausted ? 'x' : ''}${it.damaged ? 'd' : ''}` : `i${p.index}`
+          })
+          .sort()
+          .join('+')
+        if (seen.has(sig)) return false
+        seen.add(sig)
+        return true
+      })
     panel = (
       <div className="battle-choice">
         <p className="choice-title">
@@ -313,7 +329,7 @@ export function BattleModal({ state, names, isAuto, onAction }: BattleModalProps
               {l}
             </span>
           ))}
-          {b.ambushCard !== null && <span className="tag tag-red">Ambush! {card(b.ambushCard).suit}</span>}
+          {b.ambushCard !== null && <span className="tag tag-red">{SUIT_NAME[card(b.ambushCard).suit]} Ambush!</span>}
           {b.counterAmbushCard !== null && <span className="tag tag-teal">Counter-Ambush</span>}
           <span className="tag">
             Max hits {Math.min(3, battleStrength(state, b.attacker, b.clearingId))} vs{' '}

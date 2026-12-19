@@ -25,8 +25,18 @@ npm install
 npm test            # 97 Vitest tests (engine + React Testing Library UI), incl. 25+ bot games
 npm run typecheck   # engine (no DOM/Node types) + app
 npm run build       # typecheck + Vite build + dist/Root-Woodland.html (offline single file)
-npm run test:e2e    # build + Chromium layout/smoke tests at 1366/390/320px (needs a local Chromium)
+npm run test:e2e    # build + 19 real-Chromium journeys on iPhone 390×844 (touch) & desktop 1280×800 (needs a local Chromium)
 ```
+
+### Browser QA (`tests/browser.test.mjs`)
+
+Every journey runs against the production build with zero console errors, no horizontal overflow or clipped
+controls, ≥40px tap targets, zoom buttons that never cover a clearing, and an axe-core WCAG 2.1 A/AA scan:
+setup (seats, names, Reach, hand mode, full manual setup), the 6-step tutorial, Marquise / Eyrie / Alliance /
+Vagabond turns, Ambush and hit choices, Outrage, sheets & inspector, curtain + Undo + reload/Resume, a 4-bot game
+to the Victory screen and Play Again, and the offline `Root-Woodland.html`. Rare mid-game moments are reached by
+letting the real engine's bots play in Node and loading the result through the app's save/Resume.
+Screenshots go to `.qa-screenshots/` (`ROOT_TEST_ARTIFACTS` to override; `QA_DEBUG_DIR` adds one per test).
 
 ## Engine layout (`src/engine/`)
 

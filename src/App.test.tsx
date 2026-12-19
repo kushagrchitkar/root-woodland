@@ -112,7 +112,9 @@ describe('Tutorial', () => {
     ])
     const finish = screen.getByRole('dialog', { name: 'Tutorial complete' })
     fireEvent.click(within(finish).getByRole('button', { name: 'Start Family Game' }))
-    expect(screen.getByRole('heading', { name: 'New Family Game' })).toBeTruthy()
+    // Straight into a real family game, not back to the home screen.
+    expect(screen.queryByRole('heading', { name: 'New Family Game' })).toBeNull()
+    expect(document.querySelectorAll('[data-clearing]').length).toBe(12)
   })
 
   it('can skip through every step', () => {
@@ -173,7 +175,8 @@ describe('Family game', () => {
     const locked = [...dock.querySelectorAll<HTMLButtonElement>('.chip.is-locked')]
     expect(locked.length).toBeGreaterThan(0)
     const chip = locked[0]!
-    const reason = chip.getAttribute('aria-label')!.split('locked: ')[1]!
+    const reason = chip.querySelector('.lock-text')!.textContent!
+    expect(chip.textContent).toContain('Locked: ')
     expect(reason.length).toBeGreaterThan(0)
     fireEvent.click(chip)
     const callout = document.querySelector('.lock-callout')
