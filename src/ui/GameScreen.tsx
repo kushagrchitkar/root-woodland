@@ -16,6 +16,8 @@ import {
   type GameEvent,
   type GameState,
 } from '../engine'
+import type { ConnStatus } from '../online/client'
+import { canSeeHand, revealedCards } from '../online/sync'
 import { ActionDock, mergeDecree } from './ActionDock'
 import { BattleModal, RecapModal, buildRecap, type BattleRecap } from './BattleModal'
 import { clearingParamKey, resolveFlow, startFlow, type FlowState, type ParamDef } from './flow'
@@ -25,6 +27,24 @@ import { MAP_PROMPTS, PromptModal, RevealModal, promptTitle } from './PromptModa
 import { FACTION_COLOR, FACTION_NAME, FACTION_SHORT, PHASES, SUIT_NAME, cap, vpText } from './theme'
 import { VictoryScreen } from './VictoryScreen'
 import { WoodlandMap, roadsWithin, type MapArrow, type MapPopup, type MapTarget, type Pip, type Loc } from './WoodlandMap'
+
+/** Present when this iPhone is one seat of an online room. */
+export interface OnlineView {
+  code: string
+  myFaction: Faction | null
+  status: ConnStatus
+  isHost: boolean
+  /** This iPhone plays the bots (the host, or the first connected player while the host is away). */
+  amDriver: boolean
+  openHand: boolean
+  /** In-game factions with nobody in the seat right now. */
+  vacant: Faction[]
+  onShare: () => void
+  shareNote: string | null
+  onBackToLobby?: () => void
+  onHomeKeep: () => void
+  onLeave: () => void
+}
 
 export interface GameScreenProps {
   state: GameState
@@ -49,6 +69,9 @@ export interface GameScreenProps {
   highlight?: number[]
   hideVictory?: boolean
   undoLabel?: string
+  online?: OnlineView
+  /** Online host: hand a vacant seat to a bot. */
+  onSeatBot?: (f: Faction) => void
 }
 
 type Panel = 'hand' | 'board' | 'supply'
@@ -129,11 +152,13 @@ function ScoreStrip({
   decider,
   onPick,
   names,
+  me,
 }: {
   state: GameState
   decider: Faction | null
   onPick: (f: Faction) => void
   names: Record<Faction, string>
+  me?: Faction | null
 }) {
   const win = state.config.winVp ?? 30
   return (
@@ -146,11 +171,16 @@ function ScoreStrip({
             key={f}
             type="button"
             role="listitem"
-            className={`score${state.turn.faction === f ? ' is-turn' : ''}${decider === f ? ' is-decider' : ''}`}
+            className={`score${state.turn.faction === f ? ' is-turn' : ''}${decider === f ? ' is-decider' : ''}${me === f ? ' is-me' : ''}`}
             style={{ ['--fc' as string]: FACTION_COLOR[f] }}
             onClick={() => onPick(f)}
-            aria-label={`${names[f]} (${FACTION_SHORT[f]}): ${p.vp} VP. Open board`}
+            aria-label={`${names[f]} (${FACTION_SHORT[f]}${me === f ? ', you' : ''}): ${p.vp} VP. Open board`}
           >
+            {me === f && (
+              <span className="you-badge" aria-hidden="true">
+                You
+              </span>
+            )}
             <Meeple faction={f} size={20} />
             {dom !== null ? (
               <SuitIcon suit={stateSuit(dom)} size={18} badge />
@@ -293,6 +323,24 @@ function ClearingInspector({
   )
 }
 
+const CONN_TEXT: Record<ConnStatus, string> = {
+  connected: 'Live',
+  connecting: 'Connecting…',
+  reconnecting: 'Reconnecting…',
+  error: 'Offline',
+  closed: 'Offline',
+}
+
+export function ConnPill({ status, code, wide }: { status: ConnStatus; code: string; wide?: boolean }) {
+  const tone = status === 'connected' ? 'live' : status === 'error' || status === 'closed' ? 'down' : 'wait'
+  return (
+    <span className={`conn-pill is-${tone}${wide ? ' is-wide' : ''}`} role="status" aria-label={`Room ${code}: ${CONN_TEXT[status]}`}>
+      <span className="conn-dot" aria-hidden="true" />
+      <span className="conn-text">{wide || status !== 'connected' ? CONN_TEXT[status] : code}</span>
+    </span>
+  )
+}
+
 // ---------------------------------------------------------------- screen
 
 export function GameScreen(props: GameScreenProps) {
@@ -318,22 +366,32 @@ export function GameScreen(props: GameScreenProps) {
   const overview = useMemo(() => getActionOverview(state), [state])
   const entries = useMemo(() => mergeDecree(overview.entries), [overview])
   const legal = useMemo(() => overview.entries.flatMap((e) => e.actions), [overview])
+  const online = props.online
+  const me = online ? online.myFaction : null
+  /** Can this device make the decision for `f`? (Online: only your own seat.) */
+  const mine = useCallback((f: Faction) => (online ? f === me : !isAuto(f)), [online, me, isAuto])
   const decider = getDecider(state)
-  const deciderAuto = decider ? isAuto(decider) : true
+  const deciderAuto = decider ? !mine(decider) : true
   const humanTurn = !!decider && !deciderAuto && !state.winner
   const humans = state.order.filter((f) => !isAuto(f))
-  const multiHuman = humans.length > 1
+  const multiHuman = !online && humans.length > 1
 
   // Who is holding the phone (privacy) / whose hand is shown.
-  const [viewer, setViewer] = useState<Faction | null>(null)
+  const [viewer, setViewer] = useState<Faction | null>(me)
   useEffect(() => {
-    if (humanTurn && (!privacy || !multiHuman)) setViewer(decider)
-  }, [decider, humanTurn, privacy, multiHuman])
-  const needCurtain = privacy && multiHuman && humanTurn && viewer !== decider
+    if (online) setViewer(me)
+    else if (humanTurn && (!privacy || !multiHuman)) setViewer(decider)
+  }, [online, me, decider, humanTurn, privacy, multiHuman])
+  // Separate iPhones never need the pass-the-phone curtain.
+  const needCurtain = !online && privacy && multiHuman && humanTurn && viewer !== decider
   const canSee = useCallback(
-    (f: Faction) => !!state.winner || !privacy || (f === viewer && !needCurtain),
-    [state.winner, privacy, viewer, needCurtain],
+    (f: Faction) =>
+      online
+        ? canSeeHand(state, f, me, online.openHand)
+        : !!state.winner || !privacy || (f === viewer && !needCurtain),
+    [online, me, state, privacy, viewer, needCurtain],
   )
+  const revealedFor = useCallback((f: Faction) => (online ? revealedCards(state, f, me) : null), [online, state, me])
 
   // Flow (multi-tap targeting)
   const [flowBox, setFlowBox] = useState<{ s: GameState; flow: FlowState } | null>(null)
@@ -446,7 +504,7 @@ export function GameScreen(props: GameScreenProps) {
     }
     if (!state.battle && evs.some((e) => e.type === 'dice')) {
       const r = buildRecap(state, serial.current)
-      if (r && (!isAuto(r.attacker) || !isAuto(r.defender))) {
+      if (r && (mine(r.attacker) || mine(r.defender))) {
         setRecap(r)
         onHold(true)
       }
@@ -578,9 +636,12 @@ export function GameScreen(props: GameScreenProps) {
     setCardMenu({ id, entries: es })
   }
 
-  const handFaction: Faction | null = privacy
-    ? viewer
-    : (handPick ?? viewer ?? (humanTurn ? decider : null) ?? humans[0] ?? state.order[0] ?? null)
+  const handFaction: Faction | null = online
+    ? (handPick ?? me ?? state.order[0] ?? null)
+    : privacy
+      ? viewer
+      : (handPick ?? viewer ?? (humanTurn ? decider : null) ?? humans[0] ?? state.order[0] ?? null)
+  const pickableHands = online || !privacy
 
   const openBoard = (f: Faction) => {
     setBoardFaction(f)
@@ -609,10 +670,12 @@ export function GameScreen(props: GameScreenProps) {
             faction={handFaction}
             legal={humanTurn && handFaction === decider ? legal : []}
             canSee={canSee}
-            factions={privacy ? [] : state.order}
-            onPickFaction={privacy ? undefined : setHandPick}
+            factions={pickableHands ? state.order : []}
+            onPickFaction={pickableHands ? setHandPick : undefined}
             onPlayCard={humanTurn && handFaction === decider ? onPlayCard : undefined}
             names={names}
+            me={me}
+            revealedFor={revealedFor}
           />
         </>
       )
@@ -622,10 +685,46 @@ export function GameScreen(props: GameScreenProps) {
   }
 
   // ---------------------------------------------------------------- dock content
+  const phaseText = state.battle
+    ? 'Battle'
+    : state.prompts.length
+      ? promptTitle(state.prompts[0]!).replace(/[!.]+$/, '')
+      : cap(state.turn.phase)
   let dock: ReactNode
   if (state.winner) dock = <p className="waiting">Game over!</p>
   else if (!decider) dock = <p className="waiting">Setting up the woodland…</p>
-  else if (deciderAuto)
+  else if (online && deciderAuto && (!isAuto(decider) || !online.amDriver)) {
+    const vacant = online.vacant.includes(decider)
+    const bot = isAuto(decider)
+    dock = (
+      <div className="wait-bar" role="status" style={{ ['--fc' as string]: FACTION_COLOR[decider] }}>
+        <Meeple faction={decider} size={30} />
+        <span className="bot-text">
+          <b>
+            {vacant
+              ? `Waiting for a player to take the ${FACTION_SHORT[decider]} seat…`
+              : bot
+                ? `${names[decider]} thinking…`
+                : state.prompts.length && !state.battle
+                  ? `Waiting for ${names[decider]} (${phaseText})…`
+                  : `Waiting for ${names[decider]} · ${FACTION_SHORT[decider]} ${phaseText}…`}
+          </b>
+          <small>
+            {vacant
+              ? online.isHost
+                ? 'Open the menu to set this seat to Bot, or share the invite.'
+                : 'Share the invite link so they can rejoin.'
+              : 'You can explore the map, your hand and the boards meanwhile.'}
+          </small>
+        </span>
+        <span className="wait-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+    )
+  } else if (deciderAuto)
     dock = (
       <div className="bot-banner" role="status">
         <Meeple faction={decider} size={30} />
@@ -687,7 +786,21 @@ export function GameScreen(props: GameScreenProps) {
     !!state.revealed &&
     revealSeen !== state &&
     !needCurtain &&
-    (state.revealed.viewer === 'all' ? humans.length > 0 : !isAuto(state.revealed.viewer))
+    (online
+      ? state.revealed.viewer === 'all' || state.revealed.viewer === me
+      : state.revealed.viewer === 'all'
+        ? humans.length > 0
+        : !isAuto(state.revealed.viewer))
+  const turnBanner =
+    online && humanTurn && !state.winner ? (
+      <div className={`turn-banner${reacting ? ' is-react' : ''}`} role="status">
+        <Glyph name={reacting ? 'ambush' : 'play'} size={16} />
+        {reacting ? 'Your reaction!' : 'Your turn'}
+        <small>
+          {FACTION_SHORT[decider!]} · {phaseText}
+        </small>
+      </div>
+    ) : null
 
   const tabs: { id: Panel; label: string; icon: 'hand' | 'board' | 'supply'; badge?: number }[] = [
     { id: 'hand', label: 'Hand', icon: 'hand', badge: handFaction ? state.players[handFaction]?.hand.length : undefined },
@@ -707,7 +820,10 @@ export function GameScreen(props: GameScreenProps) {
           >
             {decider ? <Meeple faction={decider} size={30} /> : <Glyph name="forest" size={26} />}
             <span className="decider-text">
-              <b>{decider ? names[decider] : state.winner ? 'Game over' : 'Setup'}</b>
+              <b>
+                {decider ? names[decider] : state.winner ? 'Game over' : 'Setup'}
+                {online && decider && decider === me ? ' (You)' : ''}
+              </b>
               <small>
                 {decider ? FACTION_SHORT[decider] : ''}
                 {decider ? ' · ' : ''}
@@ -717,6 +833,7 @@ export function GameScreen(props: GameScreenProps) {
             </span>
             {reacting && <span className="react-badge">React!</span>}
           </div>
+          {online && <ConnPill status={online.status} code={online.code} />}
           <div className="hud-btns">
             <button type="button" className="icon-btn" onClick={onUndo} disabled={!canUndo} aria-label={props.undoLabel ?? 'Undo'}>
               <Glyph name="undo" size={20} />
@@ -739,7 +856,7 @@ export function GameScreen(props: GameScreenProps) {
         </div>
         <div className="hud-row">
           <PhaseRibbon phase={state.phase} />
-          <ScoreStrip state={state} decider={decider} onPick={openBoard} names={names} />
+          <ScoreStrip state={state} decider={decider} onPick={openBoard} names={names} me={me} />
         </div>
       </header>
 
@@ -800,6 +917,7 @@ export function GameScreen(props: GameScreenProps) {
       {isDesktop ? (
         <aside className="side">
           <section className="dock" aria-label="Action dock">
+            {turnBanner}
             {dock}
           </section>
           <div className="side-tabs" role="tablist">
@@ -836,6 +954,7 @@ export function GameScreen(props: GameScreenProps) {
       ) : (
         <>
           <section className="dock" aria-label="Action dock">
+            {turnBanner}
             {dock}
           </section>
           <nav className="tabbar" aria-label="Drawers">
@@ -865,7 +984,16 @@ export function GameScreen(props: GameScreenProps) {
         </>
       )}
 
-      {state.battle && !needCurtain && <BattleModal key={`${state.battle.clearingId}-${state.turnNumber}`} state={state} names={names} isAuto={isAuto} onAction={act} />}
+      {state.battle && !needCurtain && (
+        <BattleModal
+          key={`${state.battle.clearingId}-${state.turnNumber}`}
+          state={state}
+          names={names}
+          isAuto={isAuto}
+          canDecide={online ? mine : undefined}
+          onAction={act}
+        />
+      )}
       {recap && !state.battle && !needCurtain && <RecapModal key={recap.key} recap={recap} names={names} onClose={closeRecap} />}
       {prompt && !needCurtain && !recap && (
         <PromptModal key={`${prompt.kind}-${state.log.length}`} state={state} prompt={prompt} legal={legal} names={names} onAction={act} />
@@ -892,38 +1020,108 @@ export function GameScreen(props: GameScreenProps) {
       {menu && (
         <Sheet title="Menu" onClose={() => setMenu(false)}>
           <div className="menu-list">
+            {online && (
+              <div className="room-menu" aria-label="Online room">
+                <div className="room-menu-head">
+                  <span className="room-menu-code">
+                    <small>Room</small>
+                    <b>{online.code}</b>
+                  </span>
+                  <ConnPill status={online.status} code={online.code} wide />
+                </div>
+                <button type="button" className="menu-item" onClick={online.onShare}>
+                  <Glyph name="hand" size={22} /> Copy Invite Link
+                  <span className="switch-txt" role="status">
+                    {online.shareNote ?? ''}
+                  </span>
+                </button>
+                {online.isHost && online.onBackToLobby && (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      setMenu(false)
+                      online.onBackToLobby!()
+                    }}
+                  >
+                    <Glyph name="back" size={22} /> Back to Lobby <span className="switch-txt">everyone</span>
+                  </button>
+                )}
+              </div>
+            )}
             {!banner && (
               <button type="button" className="menu-item" onClick={onToggleCoach} aria-pressed={coachOn}>
                 <Glyph name="coach" size={22} /> Coach hints <span className="switch-txt">{coachOn ? 'On' : 'Off'}</span>
               </button>
             )}
-            {props.onTogglePrivacy && (
+            {props.onTogglePrivacy && !online && (
               <button type="button" className="menu-item" onClick={props.onTogglePrivacy} aria-pressed={!privacy}>
                 <Glyph name="eye" size={22} /> Open-hand learning <span className="switch-txt">{privacy ? 'Off' : 'On'}</span>
               </button>
             )}
-            <button type="button" className="menu-item" onClick={() => onBotFast(!botFast)} aria-pressed={botFast}>
-              <Glyph name="fast" size={22} /> Fast bots <span className="switch-txt">{botFast ? 'On' : 'Off'}</span>
-            </button>
-            <button type="button" className="menu-item" onClick={() => onBotPaused(!botPaused)} aria-pressed={botPaused}>
-              <Glyph name="pause" size={22} /> Pause bots <span className="switch-txt">{botPaused ? 'On' : 'Off'}</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
-                setMenu(false)
-                props.onHome()
-              }}
-            >
-              <Glyph name="home" size={22} /> Home <span className="switch-txt">saved</span>
-            </button>
+            {(!online || online.amDriver) && (
+              <>
+                <button type="button" className="menu-item" onClick={() => onBotFast(!botFast)} aria-pressed={botFast}>
+                  <Glyph name="fast" size={22} /> Fast bots <span className="switch-txt">{botFast ? 'On' : 'Off'}</span>
+                </button>
+                <button type="button" className="menu-item" onClick={() => onBotPaused(!botPaused)} aria-pressed={botPaused}>
+                  <Glyph name="pause" size={22} /> Pause bots <span className="switch-txt">{botPaused ? 'On' : 'Off'}</span>
+                </button>
+              </>
+            )}
+            {online && online.isHost &&
+              online.vacant.map((f) => (
+                <button key={f} type="button" className="menu-item" onClick={() => props.onSeatBot?.(f)}>
+                  <Glyph name="bot" size={22} /> Bot plays {FACTION_SHORT[f]} <span className="switch-txt">until they rejoin</span>
+                </button>
+              ))}
+            {online ? (
+              <>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setMenu(false)
+                    online.onHomeKeep()
+                  }}
+                >
+                  <Glyph name="home" size={22} /> Home <span className="switch-txt">stay in room</span>
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setMenu(false)
+                    online.onLeave()
+                  }}
+                >
+                  <Glyph name="close" size={22} /> Leave Room
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setMenu(false)
+                  props.onHome()
+                }}
+              >
+                <Glyph name="home" size={22} /> Home <span className="switch-txt">saved</span>
+              </button>
+            )}
           </div>
         </Sheet>
       )}
 
       {state.winner && !props.hideVictory && (
-        <VictoryScreen state={state} names={names} onPlayAgain={props.onPlayAgain} onSetup={props.onSetup ?? props.onHome} />
+        <VictoryScreen
+          state={state}
+          names={names}
+          onPlayAgain={props.onPlayAgain}
+          onSetup={props.onSetup ?? props.onHome}
+          setupLabel={online ? 'Home' : undefined}
+        />
       )}
     </main>
   )

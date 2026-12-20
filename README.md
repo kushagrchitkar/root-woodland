@@ -22,11 +22,46 @@ curtain. Desktop (≥1024px) shows the map with a side panel.
 
 ```bash
 npm install
-npm test            # 97 Vitest tests (engine + React Testing Library UI), incl. 25+ bot games
+npm test            # 135 Vitest tests (engine, React UI, online rooms protocol/sync/client/server), incl. 25+ bot games
 npm run typecheck   # engine (no DOM/Node types) + app
 npm run build       # typecheck + Vite build + dist/Root-Woodland.html (offline single file)
-npm run test:e2e    # build + 19 real-Chromium journeys on iPhone 390×844 (touch) & desktop 1280×800 (needs a local Chromium)
+npm run test:e2e    # build + 20 real-Chromium journeys on iPhone 390×844 (touch) & desktop 1280×800 (needs a local Chromium)
 ```
+
+## Online rooms: one game, separate iPhones
+
+**Play on Separate iPhones** (home screen) creates a room with a 4-letter code (woodland words, never `O`/`I`)
+and a shareable `?room=CODE` invite link. Each family member plays on their own phone with a private hand
+(Open-Hand Learning Mode is off by default), the board updates live with the same map popups, and bots are
+played by the host's phone (or the first connected player's while the host is away). Pass-and-Play, the
+tutorial and the offline `Root-Woodland.html` are unchanged and never touch the network.
+
+| Piece                                  | Purpose                                                                                |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `server/modal_rooms.py`                | FastAPI REST + WebSocket room server on Modal (1 container, write-behind `modal.Dict`) |
+| `server/local_rooms.mjs`               | Same protocol in Node (dev + tests); runs `src/online/protocol.ts` directly            |
+| `src/online/protocol.ts`, `types.ts`   | The room rules (seats, start, commit/conflict, undo, bot driver) and the wire types    |
+| `src/online/client.ts`                 | Server URL, client id, saved room, invites/share sheet, self-healing `RoomConnection`  |
+| `src/online/sync.ts`, `useRoom.ts`     | Optimistic commits, echo detection, rebuilt undo history, private-hand rules           |
+| `ui/OnlineLobby.tsx`, `OnlineRoom.tsx` | Lobby (code, invite, seats, host options) and the live game container                  |
+
+The server holds each room (seats, options, `revision`, serialized `GameState`) and relays it; every phone runs
+the rules engine. A move is applied locally, shown at once, and sent as `commit { expectedRevision, stateJson }`;
+the server accepts it only from the deciding seat's phone (or the bot driver) at the current revision and fans
+the snapshot out to everyone, otherwise it answers `conflict` with the current room and the phone resyncs.
+iPhone Safari resilience: exponential reconnect (0.5 s → 5 s), instant reconnect on `visibilitychange` /
+`pageshow` / `online`, a 20 s ping, a zombie-socket watchdog, and the active room saved in `localStorage` so a
+reload or lock-screen wake drops you straight back in.
+
+```bash
+npm run rooms:deploy                 # modal deploy server/modal_rooms.py
+npm run rooms:local                  # local server on :8787 → open the app with ?server=http://localhost:8787
+npm run rooms:verify [-- <url>]      # two-client protocol check (local server, or the deployed URL)
+node scripts/live-browser-check.mjs  # after a build: two headless iPhones against the deployed server
+```
+
+The default server is `DEFAULT_ROOMS_URL` in `src/online/client.ts`; override with `VITE_ROOMS_URL` at build time
+or `?server=` at runtime (invite links carry a non-default server along).
 
 ### Browser QA (`tests/browser.test.mjs`)
 
@@ -34,7 +69,9 @@ Every journey runs against the production build with zero console errors, no hor
 controls, ≥40px tap targets, zoom buttons that never cover a clearing, and an axe-core WCAG 2.1 A/AA scan:
 setup (seats, names, Reach, hand mode, full manual setup), the 6-step tutorial, Marquise / Eyrie / Alliance /
 Vagabond turns, Ambush and hit choices, Outrage, sheets & inspector, curtain + Undo + reload/Resume, a 4-bot game
-to the Victory screen and Play Again, and the offline `Root-Woodland.html`. Rare mid-game moments are reached by
+to the Victory screen and Play Again, the offline `Root-Woodland.html`, and an online room on two iPhones (create,
+share, join by link, seats, private hands, live sync, host-driven bots, reload rejoin, back to lobby) served by the
+real room rules through Playwright request/WebSocket routing. Rare mid-game moments are reached by
 letting the real engine's bots play in Node and loading the result through the app's save/Resume.
 Screenshots go to `.qa-screenshots/` (`ROOT_TEST_ARTIFACTS` to override; `QA_DEBUG_DIR` adds one per test).
 

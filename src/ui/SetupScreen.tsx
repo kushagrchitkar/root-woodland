@@ -1,5 +1,7 @@
 /** Home: welcome, 2-minute tutorial, resume, and the family game setup. */
+import { useState } from 'react'
 import { ALL_FACTIONS, reachCheck, type Faction } from '../engine'
+import { normalizeCode } from '../online/protocol'
 import { Glyph, Meeple } from './icons'
 import { TitleGrove } from './WoodlandArt'
 import { activeFactions, type FamilySettings, type SavedGame, type SeatMode } from './session'
@@ -12,6 +14,78 @@ const BLURB: Record<Faction, string> = {
   vagabond: 'Explore, quest & aid',
 }
 
+export interface OnlineHomeProps {
+  savedCode: string | null
+  busy: 'create' | 'join' | null
+  error: string | null
+  onCreate: () => void
+  onJoin: (code: string) => void
+  onRejoin: () => void
+  onForget: () => void
+}
+
+function OnlineCard({ online }: { online: OnlineHomeProps }) {
+  const [code, setCode] = useState('')
+  return (
+    <section className="home-card online-card" aria-labelledby="online-h">
+      <div className="oc-head">
+        <div className="tc-icon oc-icon">
+          <Glyph name="phones" size={40} />
+        </div>
+        <div className="tc-text">
+          <h2 id="online-h">Play on Separate iPhones</h2>
+          <p>Online Room · everyone on their own phone, private hands, one live board.</p>
+        </div>
+      </div>
+      {online.savedCode && (
+        <div className="rejoin-row">
+          <button type="button" className="btn rejoin-pill" onClick={online.onRejoin}>
+            <span className="presence-dot" aria-hidden="true" /> Rejoin Room {online.savedCode}
+          </button>
+          <button type="button" className="icon-btn" onClick={online.onForget} aria-label={`Forget room ${online.savedCode}`}>
+            <Glyph name="close" size={18} />
+          </button>
+        </div>
+      )}
+      <button type="button" className="btn btn-primary big wide oc-create" onClick={online.onCreate} disabled={!!online.busy}>
+        <Glyph name="plus" size={20} /> {online.busy === 'create' ? 'Creating Room…' : 'Create Room'}
+      </button>
+      <form
+        className="join-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          online.onJoin(code)
+        }}
+      >
+        <label className="join-label" htmlFor="join-code">
+          Room Code
+        </label>
+        <input
+          id="join-code"
+          className="code-input"
+          value={code}
+          onChange={(e) => setCode(normalizeCode(e.target.value))}
+          placeholder="FERN"
+          maxLength={4}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+        />
+        <button type="submit" className="btn join-btn" disabled={code.length !== 4 || !!online.busy}>
+          {online.busy === 'join' ? 'Joining…' : 'Join'}
+        </button>
+      </form>
+      {online.error && (
+        <p className="online-error" role="alert">
+          {online.error}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function SetupScreen({
   settings,
   onChange,
@@ -19,6 +93,7 @@ export function SetupScreen({
   onTutorial,
   saved,
   onResume,
+  online,
 }: {
   settings: FamilySettings
   onChange: (s: FamilySettings) => void
@@ -26,6 +101,7 @@ export function SetupScreen({
   onTutorial: () => void
   saved: SavedGame | null
   onResume: () => void
+  online?: OnlineHomeProps
 }) {
   const active = activeFactions(settings)
   const reach = active.length >= 2 ? reachCheck(active) : null
@@ -60,6 +136,8 @@ export function SetupScreen({
         </button>
       </section>
 
+      {online && <OnlineCard online={online} />}
+
       {saved && (
         <section className="home-card resume-card">
           <div className="resume-meeples">
@@ -81,6 +159,9 @@ export function SetupScreen({
       )}
 
       <section className="home-card setup-card" aria-labelledby="newgame-h">
+        <p className="card-eyebrow">
+          <Glyph name="heart" size={14} /> Pass &amp; Play on One Device
+        </p>
         <h2 id="newgame-h">New Family Game</h2>
         <div className="seats">
           {ALL_FACTIONS.map((f) => {

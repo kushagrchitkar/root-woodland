@@ -21,6 +21,7 @@ import { resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
+import { createRoomsHub } from '../server/local_rooms.mjs'
 
 const dist = resolve('dist')
 const shots = resolve(process.env.ROOT_TEST_ARTIFACTS || '.qa-screenshots')
@@ -91,8 +92,31 @@ function settingsFor(modes, extra = {}) {
  * Open the app on a fresh device. `seed` makes Math.random (and so the game seed) deterministic;
  * `settings`/`save` pre-fill localStorage once (they survive reloads like real storage).
  */
-async function open(t, device, { seed = 7, settings, save } = {}) {
+async function open(t, device, { seed = 7, settings, save, hub, path = '' } = {}) {
   const context = await browser.newContext({ ...DEVICES[device], reducedMotion: 'reduce' })
+  if (hub) {
+    // Online rooms: the page talks to `origin` (?server=…); requests and sockets are answered by an
+    // in-process room hub running the real room rules, so there is no network to flake.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    await context.routeWebSocket(/\/ws\//, (ws) => {
+      const url = new URL(ws.url())
+      const safe = (fn) => {
+        try {
+          fn()
+        } catch {
+          /* page already gone */
+        }
+      }
+      const h = hub.connect(
+        url.pathname.split('/').pop(),
+        url.searchParams.get('clientId') ?? '',
+        (text) => safe(() => ws.send(text)),
+        (code) => safe(() => ws.close({ code, reason: 'closed' })),
+      )
+      ws.onMessage((m) => h.message(m))
+      ws.onClose(() => h.close())
+    })
+  }
   await context.addInitScript(
     ({ seed, settings, save, keys }) => {
       let a = seed >>> 0
@@ -119,6 +143,16 @@ async function open(t, device, { seed = 7, settings, save } = {}) {
   })
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
+    if (hub && url.href.startsWith(origin) && (url.pathname.startsWith('/api/') || url.pathname === '/health')) {
+      const req = route.request()
+      const out = hub.http(req.method(), url.pathname, req.postData() ? JSON.parse(req.postData()) : null)
+      return route.fulfill({
+        status: out.status,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(out.json),
+      })
+    }
     const path = resolve(dist, '.' + (url.pathname === '/' ? '/index.html' : url.pathname))
     if (!url.href.startsWith(origin) || !path.startsWith(dist + sep) || !existsSync(path)) {
       page.qa.errors.push('Unexpected request ' + url.href)
@@ -126,7 +160,7 @@ async function open(t, device, { seed = 7, settings, save } = {}) {
     }
     return route.fulfill({ path })
   })
-  await page.goto(origin)
+  await page.goto(origin + path)
   await page.waitForSelector('main')
   await page.evaluate(() => document.fonts.ready)
   t.after(async () => {
@@ -1281,4 +1315,150 @@ test('the portable build opens offline from disk and is fully playable', async (
   await press(page, page.getByRole('button', { name: /Home/ }))
   await press(page, page.getByRole('button', { name: 'Start Tutorial' }))
   await page.getByRole('list', { name: 'Step 1 of 6' }).waitFor()
+})
+
+// ================================================================ 12. Online room: separate iPhones
+
+/** Play out this phone's turn: end phases, answering any discard prompt, until it's someone else's go. */
+async function finishOwnTurn(page, max = 40) {
+  for (let i = 0; i < max; i++) {
+    if (!(await page.locator('.turn-banner').count())) return
+    const discard = page.locator('.modal').getByRole('button', { name: /^Discard/ })
+    if (await discard.count()) {
+      const cards = page.locator('.modal .rcard')
+      for (let k = 0; k < (await cards.count()) && !(await discard.isEnabled()); k++) await press(page, cards.nth(k))
+      await press(page, discard)
+    } else if (await dock(page).locator('.flow').count()) {
+      await finishFlow(page)
+    } else {
+      const end = dock(page).locator('.end-btn')
+      if ((await end.count()) && (await end.isEnabled())) await press(page, end)
+      else await finishFlow(page)
+    }
+    await settle(page, 200)
+  }
+  throw new Error('turn did not finish')
+}
+
+test('[iphone×2] online room: create, share, join by link, seats, private hands, live sync, bots, rejoin', async (t) => {
+  const hub = createRoomsHub()
+  const server = `?server=${encodeURIComponent(origin.replace(/\/$/, ''))}`
+
+  // Kush creates a room from the home screen.
+  const host = await open(t, 'iphone', { hub, path: server, seed: 3 })
+  const card = host.getByRole('region', { name: 'Play on Separate iPhones' })
+  await card.waitFor()
+  await fullCheck(host, 'home with online card')
+  await shot(host, 'online-01-home')
+  await press(host, card.getByRole('button', { name: 'Create Room' }))
+  await host.getByRole('heading', { name: 'Online Room' }).waitFor()
+  const code = (await host.locator('.room-code').getAttribute('aria-label')).replace(/[^A-Z]/g, '').slice(-4)
+  assert.match(code, /^[A-HJ-NP-Z]{4}$/)
+  const room = () => hub.rooms.get(code)
+  assert.equal(room().seats.marquise.connected, true)
+  await host.locator('[data-seat="marquise"]').getByText('(You)').waitFor()
+  await host.getByText('Live').first().waitFor()
+
+  // Share Invite Link → copied (headless Chromium has no share sheet).
+  await press(host, host.getByRole('button', { name: 'Share Invite Link' }))
+  await host.getByText('Link copied!').waitFor()
+  const invite = await host.evaluate(() => navigator.clipboard.readText())
+  assert.ok(invite.includes(`?room=${code}`), invite)
+
+  // Host seats: Eyrie → Bot, Alliance → Open (for Mom), Vagabond → Off.
+  await press(host, host.getByRole('radio', { name: 'Eyrie Dynasties: AI Bot' }))
+  await press(host, host.getByRole('radio', { name: 'Woodland Alliance: Open seat' }))
+  await press(host, host.getByRole('radio', { name: 'Vagabond: Off' }))
+  await host.waitForFunction(() => document.querySelector('[data-seat="vagabond"]')?.classList.contains('is-off'))
+  assert.equal(await host.getByRole('checkbox', { name: /Open-Hand Learning Mode/ }).isChecked(), false)
+
+  // Mom opens the invite link on her own iPhone and claims the Alliance.
+  const mom = await open(t, 'iphone', { hub, path: new URL(invite).search, seed: 4 })
+  await mom.getByRole('heading', { name: 'Online Room' }).waitFor()
+  assert.ok(!mom.url().includes('room='), 'invite params are dropped after joining')
+  await mom.getByRole('textbox', { name: 'Your Name' }).fill('Mom')
+  await mom.getByRole('textbox', { name: 'Your Name' }).press('Enter')
+  await press(mom, mom.getByRole('button', { name: 'Claim Woodland Alliance' }))
+  await mom.locator('[data-seat="alliance"]').getByText('Mom (You)').waitFor()
+  await host.locator('[data-seat="alliance"]').getByText('Mom').waitFor()
+  await mom.getByText('Waiting for Player 1 to start…').waitFor()
+  assert.equal(await mom.getByRole('button', { name: /^Start Game/ }).count(), 0)
+  await fullCheck(mom, 'lobby (guest)')
+  await fullCheck(host, 'lobby (host)')
+  await shot(host, 'online-02-lobby-host')
+  await shot(mom, 'online-03-lobby-guest')
+
+  // Host starts: both phones are in the same game, each on their own seat.
+  await press(host, host.getByRole('button', { name: /^Start Game · 3 factions · 2 players/ }))
+  await host.locator('[data-clearing]').first().waitFor()
+  await mom.locator('[data-clearing]').first().waitFor()
+  assert.equal(room().status, 'playing')
+  await host.locator('.turn-banner').getByText('Your turn').waitFor()
+  assert.ok((await hudText(host)).includes('(You)'))
+  const momWait = mom.locator('.wait-bar')
+  await momWait.waitFor()
+  assert.match(await momWait.innerText(), /Waiting for Player 1 · Cats/)
+  assert.equal(await mom.locator('.turn-banner').count(), 0)
+  assert.equal(await mom.locator('.curtain').count(), 0, 'no pass-the-phone curtain online')
+  assert.ok((await mom.locator('.score.is-me').getAttribute('aria-label')).includes('you'))
+  await fullCheck(mom, 'online game (waiting)')
+  await shot(mom, 'online-04-guest-waiting')
+
+  // Private hands: Mom sees her own cards, and only card backs for the Cats.
+  await press(mom, mom.locator('.tabbar').getByRole('button', { name: /^Hand/ }))
+  const hand = mom.getByRole('dialog', { name: 'Hand' })
+  await hand.getByRole('heading', { name: /Your hand/ }).waitFor()
+  assert.ok((await hand.locator('.rcard:not(.rcard-back)').count()) > 0)
+  await press(mom, hand.getByRole('tab', { name: /Player 1/ }))
+  await hand.getByText(/hidden cards? — only Player 1 can see them/).waitFor()
+  assert.equal(await hand.locator('.rcard:not(.rcard-back)').count(), 0)
+  assert.ok((await hand.locator('.rcard-back').count()) > 0)
+  await assertAxe(mom, 'hidden hand')
+  await shot(mom, 'online-05-hidden-hand')
+  await press(mom, hand.getByRole('button', { name: 'Close' }))
+
+  // Kush builds a Sawmill; Mom's board updates live.
+  await waitForHumanDock(host)
+  await press(host, dock(host).locator('[data-entry="build:sawmill"]'))
+  await finishFlow(host)
+  await mom.waitForFunction(() =>
+    [...document.querySelectorAll('.score')].some((e) => e.getAttribute('aria-label').includes('Cats): 1 VP')),
+  )
+  await shot(mom, 'online-06-live-vp')
+
+  // The host drives the Eyrie bot; Mom watches it think.
+  await setFastBots(host)
+  await finishOwnTurn(host)
+  await mom.locator('.wait-bar').getByText(/Eyrie Bot thinking|Waiting for/).waitFor()
+
+  // Mom's Alliance turn arrives on her phone (not the host's).
+  await mom.locator('.turn-banner').getByText('Your turn').waitFor({ timeout: 60000 })
+  await host.locator('.wait-bar').getByText(/Waiting for Mom/).waitFor()
+  await fullCheck(mom, 'online game (your turn)')
+  await shot(mom, 'online-07-guest-turn')
+
+  // Safari reloads (or the phone wakes up): Mom drops back into the room on her own.
+  const rev = room().revision
+  await mom.reload()
+  await mom.locator('.turn-banner').getByText('Your turn').waitFor()
+  assert.equal(room().revision, rev)
+  assert.equal(room().seats.alliance.connected, true)
+
+  // Mom finishes her turn and play comes back round to Kush.
+  await finishOwnTurn(mom)
+  await host.locator('.turn-banner').getByText('Your turn').waitFor({ timeout: 60000 })
+  assert.ok(room().revision > rev)
+
+  // Room menu: invite + host-only Back to Lobby; Mom has Leave Room but no lobby control.
+  await press(mom, mom.getByRole('button', { name: 'Menu' }))
+  const menu = mom.getByRole('dialog', { name: 'Menu' })
+  await menu.getByText(code).waitFor()
+  assert.equal(await menu.getByRole('button', { name: /Back to Lobby/ }).count(), 0)
+  await menu.getByRole('button', { name: 'Leave Room' }).waitFor()
+  await press(mom, menu.getByRole('button', { name: 'Close' }))
+  await press(host, host.getByRole('button', { name: 'Menu' }))
+  await press(host, host.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: /Back to Lobby/ }))
+  await host.getByRole('heading', { name: 'Online Room' }).waitFor()
+  await mom.getByRole('heading', { name: 'Online Room' }).waitFor()
+  assert.equal(room().status, 'lobby')
 })

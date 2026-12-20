@@ -2,7 +2,7 @@
  * Root Woodland app shell: Home/Setup, the family game (with bot pacing,
  * undo and auto-save) and the 6-step interactive tutorial.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ALL_FACTIONS,
   chooseBotAction,
@@ -19,8 +19,24 @@ import {
   type GameState,
   type TutorialSession,
 } from './engine'
+import {
+  clearActiveRoom,
+  createRoomRequest,
+  fetchRoom,
+  getClientId,
+  loadActiveRoom,
+  loadPlayerName,
+  resolveServerUrl,
+  roomFromSearch,
+  saveActiveRoom,
+  savePlayerName,
+  type ActiveRoom,
+} from './online/client'
+import { normalizeCode, isValidCode } from './online/protocol'
+import { useAutoPlay } from './ui/autoplay'
 import { buildRecap } from './ui/BattleModal'
 import { GameScreen } from './ui/GameScreen'
+import { OnlineRoom } from './ui/OnlineRoom'
 import {
   loadGame,
   loadSettings,
@@ -35,19 +51,6 @@ import { SetupScreen } from './ui/SetupScreen'
 import { FACTION_SHORT } from './ui/theme'
 import { TutorialBanner, TutorialFinish } from './ui/TutorialBanner'
 
-const BOT_DELAY = 450
-const BOT_DELAY_FAST = 110
-
-/** Play one automatic decision at a time so families can follow along. */
-function useAutoPlay(enabled: boolean, fast: boolean, key: unknown, step: () => void) {
-  const stepRef = useRef(step)
-  stepRef.current = step
-  useEffect(() => {
-    if (!enabled) return
-    const t = window.setTimeout(() => stepRef.current(), fast ? BOT_DELAY_FAST : BOT_DELAY)
-    return () => window.clearTimeout(t)
-  }, [enabled, fast, key])
-}
 
 function namesFor(settings: FamilySettings): Record<Faction, string> {
   return Object.fromEntries(
@@ -240,12 +243,45 @@ function TutorialContainer({ onHome, onFamily, shared }: { onHome: () => void; o
 
 // ---------------------------------------------------------------- app
 
-type Screen = 'home' | 'game' | 'tutorial'
+type Screen = 'home' | 'game' | 'tutorial' | 'online'
+
+interface OnlineTarget {
+  code: string
+  serverUrl: string
+}
+
+/** A `?room=CODE` invite link jumps straight in; a room we were in when Safari reloaded rejoins by itself. */
+function initialOnline(): OnlineTarget | null {
+  if (typeof window === 'undefined') return null
+  const fromLink = roomFromSearch(window.location.search)
+  if (fromLink) {
+    const target = { code: fromLink, serverUrl: resolveServerUrl() }
+    saveActiveRoom({ ...target, inRoom: true })
+    // Drop the invite params so "Leave Room" + reload doesn't pull you straight back in.
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.delete('room')
+      url.searchParams.delete('server')
+      window.history.replaceState(null, '', url.pathname + (url.search || '') + url.hash)
+    } catch {
+      /* file:// and friends */
+    }
+    return target
+  }
+  const active = loadActiveRoom()
+  return active && active.inRoom ? { code: active.code, serverUrl: active.serverUrl } : null
+}
 
 export default function App() {
   const [settings, setSettings] = useState<FamilySettings>(loadSettings)
   const [saved, setSaved] = useState<SavedGame | null>(loadGame)
-  const [screen, setScreen] = useState<Screen>('home')
+  const [online, setOnline] = useState<OnlineTarget | null>(initialOnline)
+  const [screen, setScreen] = useState<Screen>(() => (online ? 'online' : 'home'))
+  const [savedRoom, setSavedRoom] = useState<ActiveRoom | null>(loadActiveRoom)
+  const [clientId] = useState(getClientId)
+  const [playerName, setPlayerName] = useState(loadPlayerName)
+  const [onlineBusy, setOnlineBusy] = useState<'create' | 'join' | null>(null)
+  const [onlineError, setOnlineError] = useState<string | null>(null)
   const [game, setGame] = useState<{ state: GameState; id: number } | null>(null)
   const [coachOn, setCoachOn] = useState(true)
   const [botFast, setBotFast] = useState(false)
@@ -262,7 +298,52 @@ export default function App() {
   }
   const goHome = () => {
     setSaved(loadGame())
+    setSavedRoom(loadActiveRoom())
     setScreen('home')
+  }
+  const enterRoom = (target: OnlineTarget) => {
+    saveActiveRoom({ ...target, inRoom: true })
+    setOnlineError(null)
+    setOnline(target)
+    setScreen('online')
+  }
+  const createRoom = async () => {
+    if (onlineBusy) return
+    setOnlineBusy('create')
+    setOnlineError(null)
+    const serverUrl = resolveServerUrl()
+    try {
+      const name = playerName.trim() || 'Player 1'
+      if (!playerName.trim()) {
+        setPlayerName(name)
+        savePlayerName(name)
+      }
+      const { code } = await createRoomRequest(serverUrl, clientId, name)
+      enterRoom({ code, serverUrl })
+    } catch (e) {
+      setOnlineError(e instanceof Error ? e.message : 'Couldn’t create a room')
+    } finally {
+      setOnlineBusy(null)
+    }
+  }
+  const joinRoom = async (raw: string) => {
+    if (onlineBusy) return
+    const code = normalizeCode(raw)
+    if (!isValidCode(code)) {
+      setOnlineError('Room codes are 4 letters, like FERN.')
+      return
+    }
+    setOnlineBusy('join')
+    setOnlineError(null)
+    const serverUrl = resolveServerUrl()
+    try {
+      await fetchRoom(serverUrl, code)
+      enterRoom({ code, serverUrl })
+    } catch (e) {
+      setOnlineError(e instanceof Error ? e.message : 'Couldn’t join that room')
+    } finally {
+      setOnlineBusy(null)
+    }
   }
   const start = () => {
     saveSettings(settings)
@@ -270,6 +351,31 @@ export default function App() {
     setScreen('game')
   }
 
+  if (screen === 'online' && online)
+    return (
+      <OnlineRoom
+        key={`${online.serverUrl}/${online.code}`}
+        code={online.code}
+        serverUrl={online.serverUrl}
+        clientId={clientId}
+        playerName={playerName}
+        onPlayerName={(n) => {
+          setPlayerName(n)
+          savePlayerName(n)
+        }}
+        onLeave={() => {
+          clearActiveRoom()
+          setOnline(null)
+          goHome()
+        }}
+        onHomeKeep={() => {
+          saveActiveRoom({ ...online, inRoom: false })
+          setOnline(null)
+          goHome()
+        }}
+        shared={shared}
+      />
+    )
   if (screen === 'tutorial')
     return <TutorialContainer onHome={goHome} onFamily={start} shared={shared} />
   if (screen === 'game' && game)
@@ -291,6 +397,18 @@ export default function App() {
       onStart={start}
       onTutorial={() => setScreen('tutorial')}
       saved={saved}
+      online={{
+        savedCode: savedRoom?.code ?? null,
+        busy: onlineBusy,
+        error: onlineError,
+        onCreate: createRoom,
+        onJoin: joinRoom,
+        onRejoin: () => savedRoom && enterRoom({ code: savedRoom.code, serverUrl: savedRoom.serverUrl }),
+        onForget: () => {
+          clearActiveRoom()
+          setSavedRoom(null)
+        },
+      }}
       onResume={() => {
         if (!saved) return
         setSettings(saved.settings)

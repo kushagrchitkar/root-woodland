@@ -6,3 +6,4 @@ coverage/
 .DS_Store
 .qa-screenshots/
 .qa-screenshots-opus/
+__pycache__/

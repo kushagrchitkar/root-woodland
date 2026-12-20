@@ -163,10 +163,20 @@ export interface BattleModalProps {
   state: GameState
   names: Record<Faction, string>
   isAuto: (f: Faction) => boolean
+  /** Can this device answer for `f`? Defaults to "not a bot" (one shared device). */
+  canDecide?: (f: Faction) => boolean
   onAction: (a: Action) => void
 }
 
-export function BattleModal({ state, names, isAuto, onAction }: BattleModalProps) {
+const WAIT_VERB: Record<string, string> = {
+  ambush: 'decide on an Ambush',
+  counterAmbush: 'answer the Ambush',
+  attackerModifiers: 'pick battle cards',
+  defenderModifiers: 'pick battle cards',
+  assignHits: 'choose what to lose',
+}
+
+export function BattleModal({ state, names, isAuto, canDecide, onAction }: BattleModalProps) {
   const b = state.battle!
   const decider =
     b.step === 'ambush' || b.step === 'defenderModifiers'
@@ -174,12 +184,13 @@ export function BattleModal({ state, names, isAuto, onAction }: BattleModalProps
       : b.step === 'assignHits'
         ? (b.pendingHits[0]?.taker ?? b.attacker)
         : b.attacker
-  const auto = isAuto(decider)
+  const can = canDecide ?? ((f: Faction) => !isAuto(f))
+  const auto = !can(decider)
   const legal = auto ? [] : getLegalActions(state)
   const diceKey = b.dice ? `${b.clearingId}-${b.dice.join('')}-${state.turnNumber}-${state.log.length}` : null
   const [revealed, setRevealed] = useState<string | null>(null)
   const [rolling, setRolling] = useState(false)
-  const humanSide = !isAuto(b.attacker) || !isAuto(b.defender)
+  const humanSide = can(b.attacker) || can(b.defender)
   const needRoll = !!diceKey && revealed !== diceKey && humanSide && !auto && !rolling
   const [mods, setMods] = useState({ armorers: false, sappers: false, brutalTactics: false })
   useEffect(() => setMods({ armorers: false, sappers: false, brutalTactics: false }), [b.step])
@@ -204,8 +215,11 @@ export function BattleModal({ state, names, isAuto, onAction }: BattleModalProps
   let panel: ReactNode = null
   if (auto) {
     panel = (
-      <p className="waiting">
-        <Meeple faction={decider} size={22} /> {names[decider]} is deciding…
+      <p className="waiting" role="status">
+        <Meeple faction={decider} size={22} />{' '}
+        {isAuto(decider)
+          ? `${names[decider]} is deciding…`
+          : `Waiting for ${names[decider]} to ${WAIT_VERB[b.step] ?? 'roll'}…`}
       </p>
     )
   } else if (needRoll || rolling) {

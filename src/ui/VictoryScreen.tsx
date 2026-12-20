@@ -9,11 +9,13 @@ export function VictoryScreen({
   names,
   onPlayAgain,
   onSetup,
+  setupLabel = 'Setup',
 }: {
   state: GameState
   names: Record<Faction, string>
   onPlayAgain?: () => void
   onSetup?: () => void
+  setupLabel?: string
 }) {
   const w = state.winner!
   const lead = w.factions[0]!
@@ -84,7 +86,7 @@ export function VictoryScreen({
           )}
           {onSetup && (
             <button type="button" className="btn big" onClick={onSetup}>
-              Setup
+              {setupLabel}
             </button>
           )}
         </div>

@@ -554,6 +554,9 @@ export type GlyphName =
   | 'train'
   | 'organize'
   | 'revolt'
+  | 'share'
+  | 'link'
+  | 'phones'
 
 export function Glyph({ name, size = 20, className, title }: Size & { name: GlyphName }) {
   const st = {
@@ -961,6 +964,33 @@ export function Glyph({ name, size = 20, className, title }: Size & { name: Glyp
     case 'check':
       body = <path d="M4.6 12.6 L9.6 17.4 L19.4 6.6" {...st} strokeWidth="2.8" />
       break
+    case 'share':
+      body = (
+        <g {...st}>
+          <path d="M12 3.4 V14.6 M7.6 7.6 L12 3.4 L16.4 7.6" />
+          <path d="M8 10.4 H5.6 V20.6 H18.4 V10.4 H16" />
+        </g>
+      )
+      break
+    case 'link':
+      body = (
+        <g {...st}>
+          <path d="M10.4 13.6 A4 4 0 0 0 16.2 13.8 L19 11 A4 4 0 0 0 13.4 5.4 L12 6.8" />
+          <path d="M13.6 10.4 A4 4 0 0 0 7.8 10.2 L5 13 A4 4 0 0 0 10.6 18.6 L12 17.2" />
+        </g>
+      )
+      break
+    case 'phones':
+      body = (
+        <g strokeLinejoin="round" strokeLinecap="round">
+          <rect x="2.6" y="5.2" width="8.4" height="15" rx="2" fill={CREAM} stroke={INK} strokeWidth="1.5" transform="rotate(-8 6.8 12.7)" />
+          <rect x="12.6" y="3.4" width="8.4" height="15" rx="2" fill={CREAM} stroke={INK} strokeWidth="1.5" transform="rotate(7 16.8 10.9)" />
+          <path d="M5.6 9.6 L8.6 9.2 M5.9 12 L8.4 11.7" stroke="#2a5f99" strokeWidth="1.5" transform="rotate(-8 6.8 12.7)" />
+          <path d="M15.3 7.6 L18.3 7.9 M15.2 10 L17.8 10.3" stroke="#358444" strokeWidth="1.5" transform="rotate(7 16.8 10.9)" />
+          <path d="M9.6 21.4 Q12 22.6 14.6 20.2" fill="none" stroke={GOLD} strokeWidth="1.6" strokeDasharray="1.4 2" />
+        </g>
+      )
+      break
     case 'home':
       body = (
         <g {...st}>
@@ -1018,6 +1048,7 @@ export function Glyph({ name, size = 20, className, title }: Size & { name: Glyp
 }
 
 const GLYPHS = new Set<string>([
+  'share', 'link', 'phones',
   'vp', 'card', 'action', 'move', 'battle', 'craft', 'recruit', 'build', 'decree', 'officer',
   'supporter', 'explore', 'slip', 'aid', 'quest', 'strike', 'repair', 'special', 'dominance',
   'effect', 'endPhase', 'pass', 'ambush', 'hit', 'outrage', 'leader', 'forest', 'clearing', 'lock',

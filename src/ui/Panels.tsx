@@ -44,6 +44,8 @@ export function HandPanel({
   onPickFaction,
   onPlayCard,
   names,
+  me,
+  revealedFor,
 }: {
   state: GameState
   faction: Faction | null
@@ -53,12 +55,17 @@ export function HandPanel({
   onPickFaction?: (f: Faction) => void
   onPlayCard?: (id: number) => void
   names: Record<Faction, string>
+  /** Online: this iPhone's own faction. */
+  me?: Faction | null
+  /** Online: cards of a hidden hand revealed to you (Codebreakers). */
+  revealedFor?: (f: Faction) => number[] | null
 }) {
   if (!faction)
     return <p className="empty-note">Hands appear here once a player takes a turn.</p>
   const p = state.players[faction]
   if (!p) return null
   const visible = canSee(faction)
+  const revealed = !visible ? (revealedFor?.(faction) ?? null) : null
   const playable = playableCards(legal)
   return (
     <div className="panel-pad">
@@ -75,25 +82,40 @@ export function HandPanel({
             >
               <Meeple faction={f} size={18} />
               <span>{state.players[f]!.hand.length}</span>
+              <span className="sr-only">
+                {' '}
+                {names[f]}
+                {me === f ? ' (you)' : ''}
+              </span>
             </button>
           ))}
         </div>
       )}
       <h3 className="panel-h">
-        <Meeple faction={faction} size={22} /> {names[faction]}’s hand
+        <Meeple faction={faction} size={22} /> {me === faction ? 'Your hand' : `${names[faction]}’s hand`}
         <span className="count-pill">{p.hand.length}</span>
       </h3>
       {!p.hand.length && <p className="empty-note">No cards in hand.</p>}
+      {!visible && p.hand.length > 0 && (
+        <p className="hidden-note">
+          <Glyph name="lock" size={14} />
+          {revealed
+            ? `Revealed to you by Codebreakers · ${p.hand.length} card${p.hand.length === 1 ? '' : 's'}`
+            : `${p.hand.length} hidden card${p.hand.length === 1 ? '' : 's'} — only ${names[faction]} can see them`}
+        </p>
+      )}
       <div className="hand-grid">
-        {p.hand.map((id, i) => (
-          <RootCard
-            key={`${id}-${i}`}
-            id={id}
-            hidden={!visible}
-            playable={visible && playable.has(id)}
-            onClick={visible && playable.has(id) && onPlayCard ? () => onPlayCard(id) : undefined}
-          />
-        ))}
+        {revealed
+          ? revealed.map((id, i) => <RootCard key={`r${id}-${i}`} id={id} />)
+          : p.hand.map((id, i) => (
+              <RootCard
+                key={visible ? `${id}-${i}` : `h${i}`}
+                id={visible ? id : 0}
+                hidden={!visible}
+                playable={visible && playable.has(id)}
+                onClick={visible && playable.has(id) && onPlayCard ? () => onPlayCard(id) : undefined}
+              />
+            ))}
       </div>
       {visible && playable.size > 0 && <p className="tiny-note">✨ Glowing cards can be played right now — tap one.</p>}
       {state.alliance && faction === 'alliance' && (
@@ -101,11 +123,17 @@ export function HandPanel({
           <h3 className="panel-h">
             <Glyph name="supporter" size={20} /> Supporters <span className="count-pill">{state.alliance.supporters.length}</span>
           </h3>
-          <div className="hand-grid">
-            {state.alliance.supporters.map((id, i) => (
-              <RootCard key={`s${id}-${i}`} id={id} size="mini" hidden={!visible} />
-            ))}
-          </div>
+          {visible ? (
+            <div className="hand-grid">
+              {state.alliance.supporters.map((id, i) => (
+                <RootCard key={`s${id}-${i}`} id={id} size="mini" />
+              ))}
+            </div>
+          ) : (
+            <p className="hidden-note">
+              <Glyph name="supporter" size={16} /> {state.alliance.supporters.length} Supporters · kept secret
+            </p>
+          )}
         </>
       )}
     </div>
@@ -267,7 +295,9 @@ function AllianceBoard({ s, canSee }: { s: GameState; canSee: boolean }) {
         ))}
       </Track>
       <p className="tiny-note">
-        {canSee ? 'Supporter cards are in the Hand tab.' : 'Supporters are secret.'}
+        {canSee
+          ? 'Supporter cards are in the Hand tab.'
+          : `${a.supporters.length} Supporter${a.supporters.length === 1 ? '' : 's'} · their cards are secret.`}
       </p>
     </>
   )
